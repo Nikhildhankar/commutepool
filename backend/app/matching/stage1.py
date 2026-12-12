@@ -143,6 +143,8 @@ async def filter_stage1_candidates(
     effective_category = category_filter if category_filter is not None else request.category
     if effective_category in ("college", "office"):
         stmt = stmt.where(DriverCommute.category.in_([effective_category, "general"]))
+    elif effective_category == "general" and category_filter == "general":
+        stmt = stmt.where(DriverCommute.category == "general")
 
     commutes = (await db.scalars(stmt)).all()
     if not commutes:

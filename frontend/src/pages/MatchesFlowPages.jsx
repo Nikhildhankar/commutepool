@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { Compass } from 'lucide-react';
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router';
 import { apiFetch } from '../api/client.js';
 import { MatchListSchema, RequestGroupSchema, RequestSchema } from '../api/schemas.js';
@@ -139,7 +139,7 @@ export function PostRequestPage() {
         <button
           type="submit"
           disabled={busy}
-          className="w-full rounded-lg bg-emerald-700 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800 cursor-pointer"
+          className="w-full rounded-lg bg-emerald-700 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-50 cursor-pointer"
         >
           {busy ? 'Searching…' : 'Save and find matches'}
         </button>
@@ -170,7 +170,8 @@ export function MatchesPage() {
   });
 
   const matches = useMemo(() => matchesQ.data?.matches || [], [matchesQ.data]);
-  const activeMatch = selected || matches[0] || null;
+  const activeMatch =
+    (selected && matches.find((m) => m.commute_id === selected.commute_id)) || matches[0] || null;
   const markers = useMemo(
     () =>
       activeMatch
@@ -207,7 +208,7 @@ export function MatchesPage() {
             onChange={(e) => setCategory(e.target.value)}
             className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
           >
-            <option value="">All routes</option>
+            <option value="all">All routes</option>
             <option value="college">College</option>
             <option value="office">Office</option>
             <option value="general">General</option>
@@ -272,17 +273,19 @@ export function MatchDetailPage() {
   const [selectedRides, setSelectedRides] = useState(() =>
     match ? match.available_dates.slice(0, 5).map((d) => d.ride_id) : []
   );
+  const initializedRef = useRef(Boolean(match));
   const [message, setMessage] = useState('');
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
-  // Sync default dates when match loads via direct URL / refresh
+  // Sync default dates once when match loads via direct URL / refresh
   useEffect(() => {
-    if (match && selectedRides.length === 0 && match.available_dates.length > 0) {
+    if (match && !initializedRef.current) {
+      initializedRef.current = true;
       setSelectedRides(match.available_dates.slice(0, 5).map((d) => d.ride_id));
     }
-  }, [match, selectedRides.length]);
+  }, [match]);
 
   if (matchesQ.isError) {
     return <ErrorBanner message={matchesQ.error.message} onRetry={() => matchesQ.refetch()} />;

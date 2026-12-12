@@ -15,15 +15,21 @@ const PILOT_LANDMARKS = [
 /**
  * C1: Flexible PlacePicker supporting:
  * - Live OpenStreetMap Nominatim address search
- * - Interactive MapLibre click-to-pin
+ * - Interactive MapLibre click-to-pin (stable map instance via refs)
  * - Quick landmarks & manual custom label/coordinates
  */
 export default function PlacePicker({ label, value, onChange }) {
   const selectId = useId();
   const searchId = useId();
   const mapRef = useRef(null);
+  const markerRef = useRef(null);
+  const latestRef = useRef({ value, onChange });
+  latestRef.current = { value, onChange };
+
+  const abortRef = useRef(null);
   const [query, setQuery] = useState('');
   const [results, setResults] = useState([]);
+  const [searchFeedback, setSearchFeedback] = useState('');
   const [searching, setSearching] = useState(false);
   const [showMap, setShowMap] = useState(false);
 
@@ -35,51 +41,69 @@ export default function PlacePicker({ label, value, onChange }) {
   const searchAddress = async () => {
     const q = query.trim();
     if (!q) return;
+    if (abortRef.current) abortRef.current.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
     setSearching(true);
+    setSearchFeedback('');
     try {
       const res = await fetch(
-        `https://nominatim.openstreetmap.org/search?format=json&limit=5&q=${encodeURIComponent(q)}`
+        `https://nominatim.openstreetmap.org/search?format=json&limit=5&q=${encodeURIComponent(q)}`,
+        { signal: controller.signal }
       );
-      if (res.ok) {
-        const data = await res.json();
-        setResults(
-          data.map((item) => ({
-            label: item.display_name.split(',').slice(0, 2).join(',').trim(),
-            lat: Number(Number(item.lat).toFixed(5)),
-            lng: Number(Number(item.lon).toFixed(5)),
-          }))
-        );
+      if (!res.ok) {
+        setResults([]);
+        setSearchFeedback('Search unavailable right now.');
+        return;
       }
-    } catch {
-      setResults([]);
+      const data = await res.json();
+      const mapped = data.map((item) => ({
+        label: item.display_name.split(',').slice(0, 2).join(',').trim(),
+        lat: Number(Number(item.lat).toFixed(5)),
+        lng: Number(Number(item.lon).toFixed(5)),
+      }));
+      setResults(mapped);
+      if (mapped.length === 0) setSearchFeedback('No places found.');
+    } catch (err) {
+      if (err.name !== 'AbortError') {
+        setResults([]);
+        setSearchFeedback('Could not search places.');
+      }
     } finally {
       setSearching(false);
     }
   };
 
+  // Initialize MapLibre only when showMap toggles on
   useEffect(() => {
     if (!showMap || !mapRef.current) return undefined;
     let map;
-    let marker;
     try {
+      const initVal = latestRef.current.value;
+      const initLng = initVal.lng ?? 81.48;
+      const initLat = initVal.lat ?? 21.22;
       map = new maplibregl.Map({
         container: mapRef.current,
         style: 'https://tiles.openfreemap.org/styles/liberty',
-        center: [value.lng || 81.48, value.lat || 21.22],
+        center: [initLng, initLat],
         zoom: 12,
       });
-      marker = new maplibregl.Marker({ color: '#047857' })
-        .setLngLat([value.lng || 81.48, value.lat || 21.22])
+      const marker = new maplibregl.Marker({ color: '#047857' })
+        .setLngLat([initLng, initLat])
         .addTo(map);
+      markerRef.current = marker;
 
       map.on('click', (e) => {
         const lat = Number(e.lngLat.lat.toFixed(5));
         const lng = Number(e.lngLat.lng.toFixed(5));
         marker.setLngLat([lng, lat]);
-        onChange({
-          label: value.label && !PILOT_LANDMARKS.some((p) => p.label === value.label)
-            ? value.label
-            : `Pinned (${lat.toFixed(3)}, ${lng.toFixed(3)})`,
+        const cur = latestRef.current.value;
+        latestRef.current.onChange({
+          label:
+            cur.label && !PILOT_LANDMARKS.some((p) => p.label === cur.label)
+              ? cur.label
+              : `Pinned (${lat.toFixed(3)}, ${lng.toFixed(3)})`,
           lat,
           lng,
         });
@@ -88,9 +112,17 @@ export default function PlacePicker({ label, value, onChange }) {
       // Headless / no-WebGL fallback
     }
     return () => {
+      markerRef.current = null;
       if (map) map.remove();
     };
-  }, [showMap, value.lat, value.lng, value.label, onChange]);
+  }, [showMap]);
+
+  // Sync marker position if user picks a preset/search result while map is open
+  useEffect(() => {
+    if (markerRef.current && typeof value.lat === 'number' && typeof value.lng === 'number') {
+      markerRef.current.setLngLat([value.lng, value.lat]);
+    }
+  }, [value.lat, value.lng]);
 
   return (
     <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
@@ -129,12 +161,14 @@ export default function PlacePicker({ label, value, onChange }) {
           onClick={searchAddress}
           disabled={searching}
           aria-label={`Search ${label}`}
-          className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800 cursor-pointer"
+          className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
         >
           <Search className="w-3.5 h-3.5" />
           {searching ? '…' : 'Search'}
         </button>
       </div>
+
+      {searchFeedback && <p className="text-xs text-slate-600">{searchFeedback}</p>}
 
       {results.length > 0 && (
         <ul className="rounded-lg border border-slate-200 bg-white divide-y divide-slate-100 max-h-36 overflow-y-auto">
@@ -146,6 +180,7 @@ export default function PlacePicker({ label, value, onChange }) {
                   onChange(r);
                   setResults([]);
                   setQuery('');
+                  setSearchFeedback('');
                 }}
                 className="w-full text-left px-3 py-2 text-xs text-slate-700 hover:bg-emerald-50 cursor-pointer"
               >
@@ -187,25 +222,29 @@ export default function PlacePicker({ label, value, onChange }) {
           placeholder="Custom place name"
           value={value.label}
           onChange={(e) => onChange({ ...value, label: e.target.value })}
-          className="col-span-1 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs bg-white"
+          className="col-span-1 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
         />
         <input
           type="number"
           step="0.0001"
           aria-label={`${label} latitude`}
           placeholder="Lat"
-          value={value.lat}
-          onChange={(e) => onChange({ ...value, lat: Number(e.target.value) })}
-          className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs bg-white"
+          value={value.lat ?? ''}
+          onChange={(e) =>
+            onChange({ ...value, lat: e.target.value === '' ? 0 : Number(e.target.value) })
+          }
+          className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
         />
         <input
           type="number"
           step="0.0001"
           aria-label={`${label} longitude`}
           placeholder="Lng"
-          value={value.lng}
-          onChange={(e) => onChange({ ...value, lng: Number(e.target.value) })}
-          className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs bg-white"
+          value={value.lng ?? ''}
+          onChange={(e) =>
+            onChange({ ...value, lng: e.target.value === '' ? 0 : Number(e.target.value) })
+          }
+          className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
         />
       </div>
     </div>

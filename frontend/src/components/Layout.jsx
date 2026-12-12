@@ -59,6 +59,7 @@ export default function Layout() {
               <button
                 key={m}
                 type="button"
+                aria-pressed={mode === m}
                 onClick={() => setMode(m)}
                 className={cn(
                   'px-3 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap',
@@ -85,7 +86,7 @@ export default function Layout() {
             end={to === '/'}
             className={({ isActive }) =>
               cn(
-                'flex flex-col items-center justify-center py-2 text-[11px] font-medium',
+                'flex flex-col items-center justify-center py-2 text-xs font-medium',
                 isActive ? 'text-emerald-700' : 'text-slate-500'
               )
             }

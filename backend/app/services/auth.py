@@ -55,7 +55,13 @@ async def register_user(
         if open_comm is None:
             open_comm = Community(name="CommutePool Open", timezone=settings.tz)
             db.add(open_comm)
-            await db.flush()
+            try:
+                await db.flush()
+            except IntegrityError:
+                await db.rollback()
+                open_comm = await db.scalar(
+                    select(Community).where(Community.name == "CommutePool Open")
+                )
         community_id = open_comm.id
 
     existing = await db.scalar(select(User).where(User.email == data.email))

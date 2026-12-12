@@ -110,10 +110,15 @@ class CommutePatchIn(BaseModel):
 
     @model_validator(mode="after")
     def validate_optional_coords(self) -> "CommutePatchIn":
-        if self.origin_lat is not None and self.origin_lng is not None:
-            _check_supported_area(self.origin_lat, self.origin_lng, "origin")
-        if self.dest_lat is not None and self.dest_lng is not None:
-            _check_supported_area(self.dest_lat, self.dest_lng, "destination")
+        for attr, lo, hi in (
+            ("origin_lat", settings.min_lat, settings.max_lat),
+            ("origin_lng", settings.min_lng, settings.max_lng),
+            ("dest_lat", settings.min_lat, settings.max_lat),
+            ("dest_lng", settings.min_lng, settings.max_lng),
+        ):
+            val = getattr(self, attr)
+            if val is not None and not (lo <= val <= hi):
+                raise ValueError(f"{attr} is outside the supported area")
         return self
 
 
