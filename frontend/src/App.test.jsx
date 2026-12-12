@@ -11,6 +11,7 @@ vi.hoisted(() => {
 });
 import { MatchListSchema } from './api/schemas.js';
 import BrandLogo from './components/BrandLogo.jsx';
+import ConnectedRouteMap from './components/ConnectedRouteMap.jsx';
 import MatchCard from './components/MatchCard.jsx';
 import PlacePicker from './components/PlacePicker.jsx';
 import { ConfirmDialog, RouteCategorySelector } from './components/UiPrimitives.jsx';
@@ -167,5 +168,18 @@ describe('CommutePool UI & Schemas', () => {
     expect(screen.getByText('Office')).toHaveAttribute('aria-pressed', 'false');
     expect(screen.getByPlaceholderText('Search any college, office, or address…')).toBeInTheDocument();
     expect(screen.getByDisplayValue('Custom Spot')).toBeInTheDocument();
+  });
+
+  it('renders ConnectedRouteMap with Start/End pin toggles', () => {
+    render(
+      <ConnectedRouteMap
+        start={{ label: 'A', lat: 21.25, lng: 81.6 }}
+        end={{ label: 'B', lat: 21.19, lng: 81.35 }}
+        onStartChange={() => {}}
+        onEndChange={() => {}}
+      />
+    );
+    expect(screen.getByText('Set Start (A)')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('Set End (B)')).toHaveAttribute('aria-pressed', 'false');
   });
 });

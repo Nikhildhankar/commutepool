@@ -263,3 +263,51 @@ async def test_rider_request_validation_and_crud(
         f"/requests/{rid}", headers={"Authorization": f"Bearer {tokens['other']}"}
     )
     assert other.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_preview_route_and_round_trip_loop(
+    commute_env: tuple[httpx.AsyncClient, async_sessionmaker, dict[str, str], FakeRoutingProvider],
+) -> None:
+    client, _, tokens, _ = commute_env
+    today = today_local()
+
+    prev = await client.post(
+        "/commutes/preview-route",
+        headers={"Authorization": f"Bearer {tokens['driver']}"},
+        json={
+            "origin_lat": 21.2514,
+            "origin_lng": 81.6296,
+            "dest_lat": 21.1938,
+            "dest_lng": 81.3509,
+        },
+    )
+    assert prev.status_code == 200
+    assert prev.json()["distance_m"] > 1000
+    assert len(prev.json()["geometry"]) >= 2
+
+    # Round-trip loop creates both outbound and return commutes
+    loop_res = await client.post(
+        "/commutes",
+        headers={"Authorization": f"Bearer {tokens['driver']}"},
+        json={
+            "origin_lat": 21.2514,
+            "origin_lng": 81.6296,
+            "dest_lat": 21.1938,
+            "dest_lng": 81.3509,
+            "origin_label": "Raipur",
+            "dest_label": "Bhilai",
+            "depart_local_time": "08:30:00",
+            "return_depart_local_time": "18:00:00",
+            "window_min": 10,
+            "days_mask": 31,
+            "seats": 2,
+            "max_detour_min": 10,
+            "start_date": str(today),
+        },
+    )
+    assert loop_res.status_code == 201
+    listed = await client.get(
+        "/commutes", headers={"Authorization": f"Bearer {tokens['driver']}"}
+    )
+    assert len(listed.json()) == 2

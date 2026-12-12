@@ -53,6 +53,7 @@ class CommuteCreateIn(BaseModel):
     end_date: date | None = None
     smoking_ok: bool = False
     category: RouteCategory = "general"
+    return_depart_local_time: time | None = None
 
     @field_validator("window_min")
     @classmethod
@@ -120,6 +121,27 @@ class CommutePatchIn(BaseModel):
             if val is not None and not (lo <= val <= hi):
                 raise ValueError(f"{attr} is outside the supported area")
         return self
+
+
+class RoutePreviewIn(BaseModel):
+    origin_lat: float = Field(ge=-90, le=90)
+    origin_lng: float = Field(ge=-180, le=180)
+    dest_lat: float = Field(ge=-90, le=90)
+    dest_lng: float = Field(ge=-180, le=180)
+
+    @model_validator(mode="after")
+    def validate_points(self) -> "RoutePreviewIn":
+        _check_supported_area(self.origin_lat, self.origin_lng, "origin")
+        _check_supported_area(self.dest_lat, self.dest_lng, "destination")
+        if haversine_m((self.origin_lat, self.origin_lng), (self.dest_lat, self.dest_lng)) < 500.0:
+            raise ValueError("Origin and destination must be at least 500 m apart")
+        return self
+
+
+class RoutePreviewOut(BaseModel):
+    distance_m: float
+    duration_s: float
+    geometry: list[dict[str, float]]
 
 
 class CommuteOut(BaseModel):

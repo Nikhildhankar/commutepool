@@ -5,6 +5,12 @@ export const LatLngSchema = z.object({
   lng: z.number(),
 });
 
+export const RoutePreviewSchema = z.object({
+  distance_m: z.number(),
+  duration_s: z.number(),
+  geometry: z.array(LatLngSchema),
+});
+
 export const VehicleSchema = z.object({
   make: z.string(),
   colour: z.string(),

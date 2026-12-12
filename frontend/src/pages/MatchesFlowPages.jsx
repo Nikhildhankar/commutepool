@@ -4,6 +4,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router';
 import { apiFetch } from '../api/client.js';
 import { MatchListSchema, RequestGroupSchema, RequestSchema } from '../api/schemas.js';
+import ConnectedRouteMap from '../components/ConnectedRouteMap.jsx';
 import MapView from '../components/MapView.jsx';
 import MatchCard from '../components/MatchCard.jsx';
 import PlacePicker from '../components/PlacePicker.jsx';
@@ -74,76 +75,89 @@ export function PostRequestPage() {
   };
 
   return (
-    <div className="max-w-xl mx-auto rounded-2xl bg-white p-5 border border-slate-200 space-y-4">
-      <h1 className="text-lg font-bold text-slate-900">Find a ride</h1>
-      <ErrorBanner message={error} />
-      <form onSubmit={onSubmit} className="space-y-4">
-        <div>
-          <span className="block text-xs font-medium text-slate-700 mb-1.5">Route type</span>
-          <RouteCategorySelector value={category} onChange={setCategory} />
-        </div>
-        <PlacePicker label="Pickup" value={pickup} onChange={setPickup} />
-        <PlacePicker label="Drop-off" value={dropoff} onChange={setDropoff} />
-        <TimeWindowInput
-          label="Pickup time"
-          time={windowTime}
-          windowMin={windowMin}
-          onTimeChange={setWindowTime}
-          onWindowChange={setWindowMin}
-        />
-        <div>
-          <span className="block text-xs font-medium text-slate-700 mb-1.5">Days</span>
-          <DayChips mask={daysMask} onChange={setDaysMask} />
-        </div>
-        <DateRangeInput
-          startDate={startDate}
-          endDate={endDate}
-          onStartChange={setStartDate}
-          onEndChange={setEndDate}
-        />
-        <div>
-          <label htmlFor={walkId} className="block text-xs font-medium text-slate-700 mb-1">
-            Walking limit: {formatDistance(maxWalkM)}
-          </label>
-          <input
-            id={walkId}
-            type="range"
-            min={200}
-            max={1500}
-            step={100}
-            value={maxWalkM}
-            onChange={(e) => setMaxWalkM(Number(e.target.value))}
-            className="w-full accent-emerald-700"
+    <div className="grid gap-5 md:grid-cols-2 items-start">
+      <div className="rounded-2xl bg-white p-5 border border-slate-200 space-y-4 order-2 md:order-1">
+        <h1 className="text-lg font-bold text-slate-900">Find a ride</h1>
+        <ErrorBanner message={error} />
+        <form onSubmit={onSubmit} className="space-y-4">
+          <div>
+            <span className="block text-xs font-medium text-slate-700 mb-1.5">Route type</span>
+            <RouteCategorySelector value={category} onChange={setCategory} />
+          </div>
+          <PlacePicker label="Pickup" value={pickup} onChange={setPickup} />
+          <PlacePicker label="Drop-off" value={dropoff} onChange={setDropoff} />
+          <TimeWindowInput
+            label="Pickup time"
+            time={windowTime}
+            windowMin={windowMin}
+            onTimeChange={setWindowTime}
+            onWindowChange={setWindowMin}
           />
-        </div>
-        <div className="flex flex-col gap-2 text-xs text-slate-700">
-          <label className="flex items-center gap-2">
+          <div>
+            <span className="block text-xs font-medium text-slate-700 mb-1.5">Days</span>
+            <DayChips mask={daysMask} onChange={setDaysMask} />
+          </div>
+          <DateRangeInput
+            startDate={startDate}
+            endDate={endDate}
+            onStartChange={setStartDate}
+            onEndChange={setEndDate}
+          />
+          <div>
+            <label htmlFor={walkId} className="block text-xs font-medium text-slate-700 mb-1">
+              Walking limit: {formatDistance(maxWalkM)}
+            </label>
             <input
-              type="checkbox"
-              checked={notifyOnMatch}
-              onChange={(e) => setNotifyOnMatch(e.target.checked)}
-              className="accent-emerald-700"
+              id={walkId}
+              type="range"
+              min={200}
+              max={1500}
+              step={100}
+              value={maxWalkM}
+              onChange={(e) => setMaxWalkM(Number(e.target.value))}
+              className="w-full accent-emerald-700"
             />
-            Notify me when a driver matches
-          </label>
-          <label className="flex items-center gap-2">
-            <input
-              type="checkbox"
-              checked={nonSmokingOnly}
-              onChange={(e) => setNonSmokingOnly(e.target.checked)}
-              className="accent-emerald-700"
-            />
-            Non-smoking rides only
-          </label>
-        </div>
-        <button
-          type="submit"
-          disabled={busy}
-          className="w-full rounded-lg bg-emerald-700 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-50 cursor-pointer"
-        >
-          {busy ? 'Searching…' : 'Save and find matches'}
-        </button>
-      </form>
+          </div>
+          <div className="flex flex-col gap-2 text-xs text-slate-700">
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={notifyOnMatch}
+                onChange={(e) => setNotifyOnMatch(e.target.checked)}
+                className="accent-emerald-700"
+              />
+              Notify me when a driver matches
+            </label>
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={nonSmokingOnly}
+                onChange={(e) => setNonSmokingOnly(e.target.checked)}
+                className="accent-emerald-700"
+              />
+              Non-smoking rides only
+            </label>
+          </div>
+          <button
+            type="submit"
+            disabled={busy}
+            className="w-full rounded-lg bg-emerald-700 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-50 cursor-pointer"
+          >
+            {busy ? 'Searching…' : 'Save and find matches'}
+          </button>
+        </form>
+      </div>
+
+      <div className="order-1 md:order-2 md:sticky md:top-20">
+        <ConnectedRouteMap
+          start={pickup}
+          end={dropoff}
+          onStartChange={setPickup}
+          onEndChange={setDropoff}
+          startLabel="Pickup (A)"
+          endLabel="Drop-off (B)"
+        />
+      </div>
     </div>
   );
 }
