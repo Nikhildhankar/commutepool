@@ -7,6 +7,7 @@ from app.geo import haversine_m
 from app.models.auth import User
 from app.models.commute import DriverCommute, Ride, RiderRequest
 from app.routing import (
+    FakeRoutingProvider,
     OsrmRoutingProvider,
     RoutingProvider,
     RoutingUnavailableError,
@@ -23,6 +24,8 @@ from app.services.ride_gen import generate_rides_for_commute, today_local
 
 def get_routing_provider() -> RoutingProvider:
     """FastAPI dependency returning the configured RoutingProvider."""
+    if settings.use_fake_routing:
+        return FakeRoutingProvider()
     return OsrmRoutingProvider(settings.osrm_url)
 
 
@@ -73,26 +76,20 @@ async def _sync_request_postgis(db: AsyncSession, req: RiderRequest) -> None:
 
 
 async def _has_future_accepted_bookings(db: AsyncSession, commute_id: int) -> bool:
-    """Check if future accepted bookings exist (enabled once bookings table exists in Phase 6)."""
-    if "bookings" not in db.bind.dialect.get_table_names if False else True:
-        # Safe check via metadata or table existence
-        from app.core.db import Base
+    """Check if future accepted bookings exist for this commute."""
+    from app.models.booking import Booking
 
-        if "bookings" not in Base.metadata.tables:
-            return False
-        bookings_tbl = Base.metadata.tables["bookings"]
-        rides_tbl = Base.metadata.tables["rides"]
-        stmt = (
-            select(bookings_tbl.c.id)
-            .select_from(bookings_tbl.join(rides_tbl, bookings_tbl.c.ride_id == rides_tbl.c.id))
-            .where(
-                rides_tbl.c.commute_id == commute_id,
-                rides_tbl.c.ride_date >= today_local(),
-                bookings_tbl.c.status == "accepted",
-            )
-            .limit(1)
+    stmt = (
+        select(Booking.id)
+        .join(Ride, Booking.ride_id == Ride.id)
+        .where(
+            Ride.commute_id == commute_id,
+            Ride.ride_date >= today_local(),
+            Booking.status == "accepted",
         )
-        return (await db.scalar(stmt)) is not None
+        .limit(1)
+    )
+    return (await db.scalar(stmt)) is not None
 
 
 async def create_commute(
@@ -241,11 +238,47 @@ async def update_commute(
     ):
         val = getattr(data, field)
         if val is not None:
-            setattr(commute, field, val)
+            setattr(commute, field, val.strip() if isinstance(val, str) else val)
 
     if data.seats is not None:
         if user.vehicle and data.seats > user.vehicle.seats - 1:
             raise HTTPException(status_code=400, detail="Seats exceed vehicle capacity")
+        from sqlalchemy import func
+
+        from app.models.booking import Booking
+
+        max_booked = await db.scalar(
+            select(func.max(func.count(Booking.id)))
+            .select_from(Ride)
+            .join(Booking, Booking.ride_id == Ride.id)
+            .where(
+                Ride.commute_id == commute.id,
+                Ride.ride_date >= today_local(),
+                Ride.status == "scheduled",
+                Booking.status == "accepted",
+            )
+            .group_by(Ride.id)
+        )
+        # SQLite doesn't support nested aggregates; compute per-ride counts cleanly
+        counts = (
+            await db.execute(
+                select(func.count(Booking.id))
+                .join(Ride, Booking.ride_id == Ride.id)
+                .where(
+                    Ride.commute_id == commute.id,
+                    Ride.ride_date >= today_local(),
+                    Ride.status == "scheduled",
+                    Booking.status == "accepted",
+                )
+                .group_by(Ride.id)
+            )
+        ).scalars().all()
+        if any(c > data.seats for c in counts):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Cannot reduce seats below existing accepted bookings.",
+            )
+        _ = max_booked
         commute.seats = data.seats
         await db.execute(
             update(Ride)
@@ -264,13 +297,61 @@ async def update_commute(
 
 
 async def delete_commute(db: AsyncSession, user: User, commute_id: int) -> None:
+    from datetime import UTC, datetime
+
+    from app.models.booking import AuditLog, Booking
+    from app.services.notifications import emit_notification
+
     commute = await get_owned_commute(db, commute_id, user)
     commute.active = False
-    await db.execute(
-        update(Ride)
-        .where(Ride.commute_id == commute.id, Ride.ride_date >= today_local())
-        .values(status="cancelled")
-    )
+    today = today_local()
+    future_rides = (
+        await db.scalars(
+            select(Ride).where(
+                Ride.commute_id == commute.id,
+                Ride.ride_date >= today,
+                Ride.status == "scheduled",
+            )
+        )
+    ).all()
+    ride_date_map = {r.id: r.ride_date for r in future_rides}
+    for r in future_rides:
+        r.status = "cancelled"
+
+    if ride_date_map:
+        now = datetime.now(UTC)
+        bookings = (
+            await db.scalars(
+                select(Booking).where(
+                    Booking.ride_id.in_(list(ride_date_map.keys())),
+                    Booking.status.in_(["pending", "accepted"]),
+                )
+            )
+        ).all()
+        for b in bookings:
+            b.status = "cancelled_by_driver"
+            b.decided_at = now
+            await emit_notification(
+                db,
+                user_id=b.rider_id,
+                notif_type="cancelled",
+                payload={
+                    "booking_id": b.id,
+                    "ride_date": str(ride_date_map[b.ride_id]),
+                    "by": "cancelled_by_driver",
+                },
+                dedupe_key=f"cancelled:{b.id}:{b.rider_id}",
+                email_template="booking_cancelled",
+            )
+        db.add(
+            AuditLog(
+                actor_id=user.id,
+                action="commute_deleted",
+                entity="driver_commute",
+                entity_id=str(commute.id),
+                payload={"cancelled_rides": len(future_rides), "cancelled_bookings": len(bookings)},
+            )
+        )
     await db.commit()
 
 

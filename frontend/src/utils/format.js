@@ -27,4 +27,9 @@ export function formatDaysMask(mask) {
   return DAY_LABELS.filter((_, i) => (mask & (1 << i)) !== 0).join(' · ');
 }
 
+/** Return today's local date as YYYY-MM-DD (avoids UTC midnight drift in IST). */
+export function localTodayISO() {
+  return new Date().toLocaleDateString('en-CA');
+}
+
 export { DAY_LABELS };

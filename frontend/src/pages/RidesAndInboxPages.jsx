@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Inbox, Phone } from 'lucide-react';
-import { useState } from 'react';
+import { Calendar, Inbox, Phone } from 'lucide-react';
+import { useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { z } from 'zod';
 import { apiFetch } from '../api/client.js';
@@ -48,8 +48,10 @@ export function InboxPage() {
   return (
     <div className="space-y-4">
       <h1 className="text-lg font-bold text-slate-900">{strings.nav.requestsInbox}</h1>
-      <ErrorBanner message={error} />
-      {groups.length === 0 ? (
+      <ErrorBanner message={error || pendingQ.error?.message} />
+      {pendingQ.isLoading ? (
+        <p className="text-sm text-slate-500">Loading requests…</p>
+      ) : groups.length === 0 ? (
         <EmptyState icon={Inbox} message={strings.rides.noRequests} />
       ) : (
         <div className="space-y-3">
@@ -80,7 +82,7 @@ export function InboxPage() {
                 <button
                   type="button"
                   onClick={() => act(g.gid, 'accept')}
-                  className="flex-1 rounded-lg bg-emerald-600 py-2 text-xs font-semibold text-white hover:bg-emerald-700 cursor-pointer"
+                  className="flex-1 rounded-lg bg-emerald-700 py-2 text-xs font-semibold text-white hover:bg-emerald-800 cursor-pointer"
                 >
                   {strings.rides.acceptAll}
                 </button>
@@ -113,7 +115,7 @@ export function MyRidesPage() {
             type="button"
             onClick={() => setParams({ tab: t })}
             className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
-              tab === t ? 'bg-white text-emerald-700 shadow-xs' : 'text-slate-600'
+              tab === t ? 'bg-white text-emerald-800 shadow-xs' : 'text-slate-600'
             }`}
           >
             {strings.rides[t]}
@@ -121,8 +123,12 @@ export function MyRidesPage() {
         ))}
       </div>
 
-      {(ridesQ.data || []).length === 0 ? (
-        <p className="text-sm text-slate-500">{strings.rides.empty}</p>
+      {ridesQ.error && <ErrorBanner message={ridesQ.error.message} onRetry={() => ridesQ.refetch()} />}
+
+      {ridesQ.isLoading ? (
+        <p className="text-sm text-slate-500">Loading rides…</p>
+      ) : (ridesQ.data || []).length === 0 ? (
+        <EmptyState icon={Calendar} message={strings.rides.empty} />
       ) : (
         <div className="space-y-2.5">
           {ridesQ.data.map((item) => (
@@ -148,13 +154,16 @@ export function MyRidesPage() {
   );
 }
 
-/** S10: Ride Details (Accepted Bookings & Contact Reveal) */
+/** S10: Ride Details (Accepted Bookings, Contact Reveal, Cancel, Block & Report) */
 export function RideDetailPage() {
   const { bookingId } = useParams();
   const navigate = useNavigate();
   const qc = useQueryClient();
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [confirmBlock, setConfirmBlock] = useState(false);
+  const [confirmReport, setConfirmReport] = useState(false);
+  const [actionError, setActionError] = useState('');
+  const [reportedMsg, setReportedMsg] = useState('');
 
   const detailQ = useQuery({
     queryKey: ['booking-detail', bookingId],
@@ -164,8 +173,13 @@ export function RideDetailPage() {
   const cancelMut = useMutation({
     mutationFn: () => apiFetch(`/bookings/${bookingId}/cancel`, { method: 'POST', body: {} }),
     onSuccess: () => {
+      setConfirmCancel(false);
       qc.invalidateQueries({ queryKey: ['my-rides'] });
       navigate('/rides');
+    },
+    onError: (err) => {
+      setConfirmCancel(false);
+      setActionError(err.message);
     },
   });
 
@@ -173,17 +187,51 @@ export function RideDetailPage() {
     mutationFn: () =>
       apiFetch('/blocks', { method: 'POST', body: { blocked_id: detailQ.data.other_user.id } }),
     onSuccess: () => {
+      setConfirmBlock(false);
       qc.invalidateQueries({ queryKey: ['my-rides'] });
       navigate('/rides');
     },
+    onError: (err) => {
+      setConfirmBlock(false);
+      setActionError(err.message);
+    },
   });
+
+  const reportMut = useMutation({
+    mutationFn: () =>
+      apiFetch('/reports', {
+        method: 'POST',
+        body: {
+          reported_id: detailQ.data.other_user.id,
+          booking_id: detailQ.data.id,
+          reason: 'Safety or no-show concern',
+        },
+      }),
+    onSuccess: () => {
+      setConfirmReport(false);
+      setReportedMsg('Report submitted. Thank you for helping keep the community safe.');
+    },
+    onError: (err) => {
+      setConfirmReport(false);
+      setActionError(err.message);
+    },
+  });
+
+  const d = detailQ.data;
+  const markers = useMemo(() => {
+    if (!d) return [];
+    const pickupPt = d.pickup_exact || d.pickup_approx;
+    const dropoffPt = d.dropoff_exact || d.dropoff_approx;
+    return [
+      { ...pickupPt, color: '#047857', label: 'Pickup' },
+      { ...dropoffPt, color: '#0f172a', label: 'Drop-off' },
+    ];
+  }, [d]);
 
   if (detailQ.isLoading) return <p className="text-sm text-slate-500">Loading…</p>;
   if (detailQ.error) return <ErrorBanner message={detailQ.error.message} />;
 
-  const d = detailQ.data;
   const pickupPt = d.pickup_exact || d.pickup_approx;
-  const dropoffPt = d.dropoff_exact || d.dropoff_approx;
 
   return (
     <div className="max-w-xl mx-auto space-y-4">
@@ -195,11 +243,11 @@ export function RideDetailPage() {
           <StatusChip status={d.status} />
         </div>
 
+        <ErrorBanner message={actionError} />
+        {reportedMsg && <p className="text-xs font-medium text-emerald-800">{reportedMsg}</p>}
+
         <MapView
-          markers={[
-            { ...pickupPt, color: '#059669', label: 'Pickup' },
-            { ...dropoffPt, color: '#0f172a', label: 'Drop-off' },
-          ]}
+          markers={markers}
           center={[pickupPt.lng, pickupPt.lat]}
           className="h-48 w-full rounded-xl overflow-hidden border border-slate-200"
         />
@@ -233,7 +281,7 @@ export function RideDetailPage() {
           <p className="mt-0.5 text-slate-500">{d.cost_disclaimer}</p>
         </div>
 
-        <div className="flex gap-2 pt-2">
+        <div className="flex flex-wrap gap-2 pt-2">
           {(d.status === 'pending' || d.status === 'accepted') && (
             <button
               type="button"
@@ -243,6 +291,13 @@ export function RideDetailPage() {
               {strings.rides.cancelThisDate}
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => setConfirmReport(true)}
+            className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+          >
+            Report
+          </button>
           <button
             type="button"
             onClick={() => setConfirmBlock(true)}
@@ -270,6 +325,15 @@ export function RideDetailPage() {
         danger
         onCancel={() => setConfirmBlock(false)}
         onConfirm={() => blockMut.mutate()}
+      />
+      <ConfirmDialog
+        open={confirmReport}
+        title="Report this user?"
+        message="Submit a safety report to community moderators for review."
+        confirmLabel="Submit report"
+        danger
+        onCancel={() => setConfirmReport(false)}
+        onConfirm={() => reportMut.mutate()}
       />
     </div>
   );

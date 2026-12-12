@@ -1,11 +1,20 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import '@testing-library/jest-dom/vitest';
 import { render, screen } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter, Route, Routes } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
+
+vi.hoisted(() => {
+  if (typeof window !== 'undefined' && !window.URL.createObjectURL) {
+    window.URL.createObjectURL = () => '';
+  }
+});
 import { MatchListSchema } from './api/schemas.js';
 import MatchCard from './components/MatchCard.jsx';
+import { ConfirmDialog } from './components/UiPrimitives.jsx';
 import { AuthProvider } from './context/AuthContext.jsx';
 import { LoginPage } from './pages/AuthPages.jsx';
+import { MatchDetailPage } from './pages/MatchesFlowPages.jsx';
 import { strings } from './strings/en.js';
 import { formatPaiseINR } from './utils/format.js';
 
@@ -71,5 +80,72 @@ describe('CommutePool UI & Schemas', () => {
     expect(screen.getByText('Karan V.')).toBeInTheDocument();
     expect(screen.getByText('Score 75')).toBeInTheDocument();
     expect(screen.getByText('Meet on route, you walk 320 m')).toBeInTheDocument();
+  });
+
+  it('renders ConfirmDialog with dialog role and MatchDetailPage on direct URL', async () => {
+    const onCancel = vi.fn();
+    render(
+      <ConfirmDialog
+        open
+        title="Confirm?"
+        message="Proceed"
+        onCancel={onCancel}
+        onConfirm={() => {}}
+      />
+    );
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      text: async () =>
+        JSON.stringify({
+          request_id: 1,
+          matches: [
+            {
+              commute_id: 10,
+              driver: {
+                id: 2,
+                display_name: 'Karan V.',
+                community_id: 1,
+                vehicle_make: 'Swift',
+                vehicle_colour: 'White',
+                smoking_ok: false,
+              },
+              depart_local_time: '08:30:00',
+              days_mask: 31,
+              seats_left_min: 2,
+              meeting_mode: 'route',
+              detour_min: 1,
+              walk_m: 320,
+              time_diff_min: 4,
+              score: 75,
+              reason: 'Meet on route, you walk 320 m',
+              estimated_cost_share_paise: 6000,
+              driver_origin_approx: { lat: 21.25, lng: 81.63 },
+              driver_dest_approx: { lat: 21.19, lng: 81.35 },
+              meeting_pickup_approx: { lat: 21.24, lng: 81.57 },
+              meeting_dropoff_approx: { lat: 21.2, lng: 81.4 },
+              trimmed_route: [],
+              available_dates: [{ ride_id: 5, ride_date: '2026-12-15', seats_left: 2 }],
+              options: [{ mode: 'route', detour_min: 1, walk_m: 320, time_diff_min: 4, score: 75 }],
+            },
+          ],
+        }),
+    });
+
+    render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter initialEntries={['/requests/1/matches/10']}>
+          <Routes>
+            <Route path="/requests/:requestId/matches/:commuteId" element={<MatchDetailPage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+
+    expect(await screen.findByText('Karan V.')).toBeInTheDocument();
+    expect(await screen.findByText(/2026-12-15/)).toBeInTheDocument();
   });
 });

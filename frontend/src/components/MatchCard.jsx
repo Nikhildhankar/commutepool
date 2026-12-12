@@ -11,7 +11,7 @@ export default function MatchCard({ match, onDetails, onRequest }) {
         <div>
           <div className="flex items-center gap-1.5">
             <h3 className="text-sm font-semibold text-slate-900">{match.driver.display_name}</h3>
-            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700">
+            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-800">
               <BadgeCheck className="w-3 h-3" />
               Verified
             </span>
@@ -53,7 +53,7 @@ export default function MatchCard({ match, onDetails, onRequest }) {
         <button
           type="button"
           onClick={() => onRequest(match)}
-          className="flex-1 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-medium text-white hover:bg-emerald-700 cursor-pointer whitespace-nowrap"
+          className="flex-1 rounded-lg bg-emerald-700 px-3 py-2 text-xs font-medium text-white hover:bg-emerald-800 cursor-pointer whitespace-nowrap"
         >
           {strings.matches.request}
         </button>

@@ -4,7 +4,7 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 
 /**
  * C8: MapView using MapLibre GL JS + OpenFreeMap vector tiles.
- * Gracefully degrades to a crisp text summary if WebGL is unavailable.
+ * Stabilizes re-renders via serialized geometry key.
  */
 export default function MapView({
   routeCoords = [],
@@ -15,27 +15,29 @@ export default function MapView({
 }) {
   const containerRef = useRef(null);
   const [webglError, setWebglError] = useState(false);
+  const geomKey = JSON.stringify({ routeCoords, markers, center, zoom });
 
   useEffect(() => {
     if (!containerRef.current) return;
     let map;
     try {
+      const parsed = JSON.parse(geomKey);
       map = new maplibregl.Map({
         container: containerRef.current,
         style: 'https://tiles.openfreemap.org/styles/liberty',
-        center,
-        zoom,
+        center: parsed.center,
+        zoom: parsed.zoom,
       });
 
       map.on('load', () => {
-        if (routeCoords.length >= 2) {
+        if (parsed.routeCoords.length >= 2) {
           map.addSource('route', {
             type: 'geojson',
             data: {
               type: 'Feature',
               geometry: {
                 type: 'LineString',
-                coordinates: routeCoords.map((p) => [p.lng, p.lat]),
+                coordinates: parsed.routeCoords.map((p) => [p.lng, p.lat]),
               },
             },
           });
@@ -43,13 +45,13 @@ export default function MapView({
             id: 'route-line',
             type: 'line',
             source: 'route',
-            paint: { 'line-color': '#059669', 'line-width': 4 },
+            paint: { 'line-color': '#047857', 'line-width': 4 },
           });
         }
       });
 
-      markers.forEach((m) => {
-        new maplibregl.Marker({ color: m.color || '#059669' })
+      parsed.markers.forEach((m) => {
+        new maplibregl.Marker({ color: m.color || '#047857' })
           .setLngLat([m.lng, m.lat])
           .setPopup(m.label ? new maplibregl.Popup().setText(m.label) : undefined)
           .addTo(map);
@@ -61,7 +63,7 @@ export default function MapView({
     return () => {
       if (map) map.remove();
     };
-  }, [routeCoords, markers, center, zoom]);
+  }, [geomKey]);
 
   if (webglError) {
     return (

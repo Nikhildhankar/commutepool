@@ -11,7 +11,7 @@ export function getAccessToken() {
   return accessToken;
 }
 
-async function singleFlightRefresh() {
+export async function singleFlightRefresh() {
   if (!refreshPromise) {
     refreshPromise = fetch(`${API_BASE}/auth/refresh`, {
       method: 'POST',

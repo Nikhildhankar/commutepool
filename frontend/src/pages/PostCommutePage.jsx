@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { apiFetch } from '../api/client.js';
 import { CommuteSchema } from '../api/schemas.js';
@@ -11,12 +11,15 @@ import {
   TimeWindowInput,
 } from '../components/UiPrimitives.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
+import { localTodayISO } from '../utils/format.js';
 
 /** S4: Post Commute (Driver) */
 export default function PostCommutePage() {
   const { user } = useAuth();
   const navigate = useNavigate();
-  const today = new Date().toISOString().slice(0, 10);
+  const detourId = useId();
+  const today = localTodayISO();
+  const maxSeats = user?.vehicle ? Math.max(1, Math.min(6, user.vehicle.seats - 1)) : 6;
 
   const [from, setFrom] = useState({ label: 'NIT Raipur', lat: 21.2497, lng: 81.605 });
   const [to, setTo] = useState({ label: 'Sector 6, Bhilai', lat: 21.1938, lng: 81.3509 });
@@ -25,13 +28,11 @@ export default function PostCommutePage() {
   const [daysMask, setDaysMask] = useState(31);
   const [startDate, setStartDate] = useState(today);
   const [endDate, setEndDate] = useState('');
-  const [seats, setSeats] = useState(2);
+  const [seats, setSeats] = useState(() => Math.min(2, maxSeats));
   const [maxDetourMin, setMaxDetourMin] = useState(10);
   const [smokingOk, setSmokingOk] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-
-  const maxSeats = user?.vehicle ? Math.min(6, user.vehicle.seats - 1) : 6;
 
   const onSubmit = async (e) => {
     e.preventDefault();
@@ -51,7 +52,7 @@ export default function PostCommutePage() {
           depart_local_time: `${departTime}:00`,
           window_min: windowMin,
           days_mask: daysMask,
-          seats,
+          seats: Math.min(seats, maxSeats),
           max_detour_min: maxDetourMin,
           start_date: startDate,
           end_date: endDate || null,
@@ -93,7 +94,7 @@ export default function PostCommutePage() {
           onWindowChange={setWindowMin}
         />
         <div>
-          <label className="block text-xs font-medium text-slate-700 mb-1.5">Days</label>
+          <span className="block text-xs font-medium text-slate-700 mb-1.5">Days</span>
           <DayChips mask={daysMask} onChange={setDaysMask} />
         </div>
         <DateRangeInput
@@ -104,21 +105,22 @@ export default function PostCommutePage() {
         />
         <div className="grid grid-cols-2 gap-4 items-center">
           <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">Seats offered</label>
-            <SeatStepper value={seats} onChange={setSeats} min={1} max={Math.max(1, maxSeats)} />
+            <span className="block text-xs font-medium text-slate-700 mb-1">Seats offered</span>
+            <SeatStepper value={Math.min(seats, maxSeats)} onChange={setSeats} min={1} max={maxSeats} />
           </div>
           <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">
+            <label htmlFor={detourId} className="block text-xs font-medium text-slate-700 mb-1">
               Max detour: {maxDetourMin} min
             </label>
             <input
+              id={detourId}
               type="range"
               min={0}
               max={30}
               step={5}
               value={maxDetourMin}
               onChange={(e) => setMaxDetourMin(Number(e.target.value))}
-              className="w-full accent-emerald-600"
+              className="w-full accent-emerald-700"
             />
           </div>
         </div>
@@ -127,14 +129,14 @@ export default function PostCommutePage() {
             type="checkbox"
             checked={smokingOk}
             onChange={(e) => setSmokingOk(e.target.checked)}
-            className="rounded border-slate-300 accent-emerald-600"
+            className="rounded border-slate-300 accent-emerald-700"
           />
           Smoking allowed
         </label>
         <button
           type="submit"
           disabled={busy}
-          className="w-full rounded-lg bg-emerald-600 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700 cursor-pointer"
+          className="w-full rounded-lg bg-emerald-700 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800 cursor-pointer"
         >
           {busy ? 'Saving…' : 'Save commute'}
         </button>

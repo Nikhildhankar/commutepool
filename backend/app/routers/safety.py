@@ -133,6 +133,24 @@ async def create_report(
     if target is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
 
+    if body.booking_id is not None:
+        booking_ok = await db.scalar(
+            select(Booking.id)
+            .select_from(Booking)
+            .join(Ride, Booking.ride_id == Ride.id)
+            .join(DriverCommute, Ride.commute_id == DriverCommute.id)
+            .where(
+                Booking.id == body.booking_id,
+                DriverCommute.community_id == user.community_id,
+                or_(
+                    and_(Booking.rider_id == user.id, DriverCommute.user_id == body.reported_id),
+                    and_(Booking.rider_id == body.reported_id, DriverCommute.user_id == user.id),
+                ),
+            )
+        )
+        if booking_ok is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Booking not found")
+
     report = Report(
         reporter_id=user.id,
         reported_id=body.reported_id,

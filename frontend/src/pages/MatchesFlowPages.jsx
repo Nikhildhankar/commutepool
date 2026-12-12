@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { Compass } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router';
 import { apiFetch } from '../api/client.js';
 import { MatchListSchema, RequestGroupSchema, RequestSchema } from '../api/schemas.js';
@@ -16,12 +16,13 @@ import {
   TimeWindowInput,
 } from '../components/UiPrimitives.jsx';
 import { strings } from '../strings/en.js';
-import { DAY_LABELS, formatDistance, formatPaiseINR } from '../utils/format.js';
+import { DAY_LABELS, formatDistance, formatPaiseINR, localTodayISO } from '../utils/format.js';
 
 /** S5: Post Rider Request */
 export function PostRequestPage() {
   const navigate = useNavigate();
-  const today = new Date().toISOString().slice(0, 10);
+  const walkId = useId();
+  const today = localTodayISO();
 
   const [pickup, setPickup] = useState({ label: 'Telibandha, Raipur', lat: 21.2408, lng: 81.6626 });
   const [dropoff, setDropoff] = useState({ label: 'Sector 6, Bhilai', lat: 21.1938, lng: 81.3509 });
@@ -84,7 +85,7 @@ export function PostRequestPage() {
           onWindowChange={setWindowMin}
         />
         <div>
-          <label className="block text-xs font-medium text-slate-700 mb-1.5">Days</label>
+          <span className="block text-xs font-medium text-slate-700 mb-1.5">Days</span>
           <DayChips mask={daysMask} onChange={setDaysMask} />
         </div>
         <DateRangeInput
@@ -94,17 +95,18 @@ export function PostRequestPage() {
           onEndChange={setEndDate}
         />
         <div>
-          <label className="block text-xs font-medium text-slate-700 mb-1">
+          <label htmlFor={walkId} className="block text-xs font-medium text-slate-700 mb-1">
             Walking limit: {formatDistance(maxWalkM)}
           </label>
           <input
+            id={walkId}
             type="range"
             min={200}
             max={1500}
             step={100}
             value={maxWalkM}
             onChange={(e) => setMaxWalkM(Number(e.target.value))}
-            className="w-full accent-emerald-600"
+            className="w-full accent-emerald-700"
           />
         </div>
         <div className="flex flex-col gap-2 text-xs text-slate-700">
@@ -113,7 +115,7 @@ export function PostRequestPage() {
               type="checkbox"
               checked={notifyOnMatch}
               onChange={(e) => setNotifyOnMatch(e.target.checked)}
-              className="accent-emerald-600"
+              className="accent-emerald-700"
             />
             Notify me when a driver matches
           </label>
@@ -122,7 +124,7 @@ export function PostRequestPage() {
               type="checkbox"
               checked={nonSmokingOnly}
               onChange={(e) => setNonSmokingOnly(e.target.checked)}
-              className="accent-emerald-600"
+              className="accent-emerald-700"
             />
             Non-smoking rides only
           </label>
@@ -130,7 +132,7 @@ export function PostRequestPage() {
         <button
           type="submit"
           disabled={busy}
-          className="w-full rounded-lg bg-emerald-600 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700 cursor-pointer"
+          className="w-full rounded-lg bg-emerald-700 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800 cursor-pointer"
         >
           {busy ? 'Searching…' : 'Save and find matches'}
         </button>
@@ -160,6 +162,16 @@ export function MatchesPage() {
 
   const matches = useMemo(() => matchesQ.data?.matches || [], [matchesQ.data]);
   const activeMatch = selected || matches[0] || null;
+  const markers = useMemo(
+    () =>
+      activeMatch
+        ? [
+            { ...activeMatch.meeting_pickup_approx, color: '#047857', label: 'Pickup (approx)' },
+            { ...activeMatch.meeting_dropoff_approx, color: '#0f172a', label: 'Drop-off (approx)' },
+          ]
+        : [],
+    [activeMatch]
+  );
 
   const openDetail = (match) => {
     navigate(`/requests/${requestId}/matches/${match.commute_id}`, { state: { match } });
@@ -171,6 +183,7 @@ export function MatchesPage() {
         <h1 className="text-lg font-bold text-slate-900">{strings.matches.title}</h1>
         <div className="flex items-center gap-2">
           <select
+            aria-label="Sort matches"
             value={sort}
             onChange={(e) => setSort(e.target.value)}
             className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
@@ -180,6 +193,7 @@ export function MatchesPage() {
             <option value="least_walk">{strings.matches.sortLeastWalk}</option>
           </select>
           <select
+            aria-label="Filter by day"
             value={day}
             onChange={(e) => setDay(e.target.value)}
             className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
@@ -198,7 +212,9 @@ export function MatchesPage() {
         <ErrorBanner message={matchesQ.error.message} onRetry={() => matchesQ.refetch()} />
       )}
 
-      {!matchesQ.isLoading && !matchesQ.error && matches.length === 0 ? (
+      {matchesQ.isLoading ? (
+        <p className="text-sm text-slate-500">Searching matches…</p>
+      ) : !matchesQ.error && matches.length === 0 ? (
         <EmptyState icon={Compass} message={strings.matches.empty} />
       ) : (
         <div className="grid gap-4 md:grid-cols-2 items-start">
@@ -210,17 +226,7 @@ export function MatchesPage() {
             ))}
           </div>
           <div className="order-1 md:order-2 md:sticky md:top-20">
-            <MapView
-              routeCoords={activeMatch?.trimmed_route || []}
-              markers={
-                activeMatch
-                  ? [
-                      { ...activeMatch.meeting_pickup_approx, color: '#059669', label: 'Pickup (approx)' },
-                      { ...activeMatch.meeting_dropoff_approx, color: '#0f172a', label: 'Drop-off (approx)' },
-                    ]
-                  : []
-              }
-            />
+            <MapView routeCoords={activeMatch?.trimmed_route || []} markers={markers} />
           </div>
         </div>
       )}
@@ -251,8 +257,21 @@ export function MatchDetailPage() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
-  if (!match) {
+  // Sync default dates when match loads via direct URL / refresh
+  useEffect(() => {
+    if (match && selectedRides.length === 0 && match.available_dates.length > 0) {
+      setSelectedRides(match.available_dates.slice(0, 5).map((d) => d.ride_id));
+    }
+  }, [match, selectedRides.length]);
+
+  if (matchesQ.isError) {
+    return <ErrorBanner message={matchesQ.error.message} onRetry={() => matchesQ.refetch()} />;
+  }
+  if (!match && matchesQ.isLoading) {
     return <p className="text-sm text-slate-600">Loading match details…</p>;
+  }
+  if (!match) {
+    return <EmptyState icon={Compass} message="This match is no longer available." />;
   }
 
   const toggleRide = (rid) => {
@@ -299,7 +318,10 @@ export function MatchDetailPage() {
           Suggested share: <strong>{formatPaiseINR(match.estimated_cost_share_paise)}</strong> ·{' '}
           {strings.costDisclaimer}
         </p>
-        <MapView routeCoords={match.trimmed_route} className="h-52 w-full rounded-xl overflow-hidden border border-slate-200" />
+        <MapView
+          routeCoords={match.trimmed_route}
+          className="h-52 w-full rounded-xl overflow-hidden border border-slate-200"
+        />
       </div>
 
       <div className="rounded-2xl bg-white p-5 border border-slate-200 space-y-3">
@@ -328,7 +350,7 @@ export function MatchDetailPage() {
                   type="checkbox"
                   checked={checked}
                   onChange={() => toggleRide(d.ride_id)}
-                  className="accent-emerald-600"
+                  className="accent-emerald-700"
                 />
                 <span>
                   {d.ride_date} ({d.seats_left} left)
@@ -339,6 +361,7 @@ export function MatchDetailPage() {
         </div>
 
         <textarea
+          aria-label="Message to driver"
           maxLength={200}
           rows={2}
           placeholder="Optional note to driver (max 200 chars)…"
@@ -351,7 +374,7 @@ export function MatchDetailPage() {
           type="button"
           disabled={busy || selectedRides.length === 0}
           onClick={() => setConfirmOpen(true)}
-          className="w-full rounded-lg bg-emerald-600 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
+          className="w-full rounded-lg bg-emerald-700 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-50 cursor-pointer"
         >
           {strings.matches.sendRequest} ({selectedRides.length})
         </button>

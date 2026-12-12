@@ -24,10 +24,11 @@ class EmailSender(Protocol):
 
 
 class ConsoleEmailSender:
-    """Development email sender that logs without exposing secrets in prod."""
+    """Development email sender that logs without exposing PII."""
 
     async def send_verification(self, to_email: str, name: str, code: str) -> None:
-        logger.info("Verification code dispatched to %s (name=%s)", to_email, name)
+        domain = to_email.split("@", 1)[-1] if "@" in to_email else "unknown"
+        logger.info("Verification code dispatched to @%s", domain)
 
 
 class MemoryEmailSender:

@@ -162,11 +162,12 @@ async def test_contact_reveal_window_my_rides_and_notifications(
     assert len(d_notifs.json()) == 1
     assert d_notifs.json()[0]["type"] == "new_request"
 
-    # My rides -> requests tab
+    # My rides -> requests tab (hides raw driver origin/dest labels while pending)
     req_tab = await client.get(
         "/me/rides?tab=requests", headers={"Authorization": f"Bearer {tokens['rider']}"}
     )
     assert len(req_tab.json()) == 1
+    assert req_tab.json()[0]["origin_label"] == "Approx. pickup area"
 
     # Driver accepts -> details revealed + rider notified
     acc = await client.post(
@@ -287,11 +288,31 @@ async def test_block_report_expiry_and_account_deletion(
     assert blk.status_code == 201
     assert blk.json()["cancelled_bookings"] == 1
 
-    # Blocked driver disappears from matches
+    # Blocked driver disappears from matches AND direct POST /bookings returns 404
     after_blk = await client.get(
         f"/requests/{rid}/matches", headers={"Authorization": f"Bearer {tokens['rider']}"}
     )
     assert after_blk.json()["matches"] == []
+
+    direct_blocked = await client.post(
+        "/bookings",
+        headers={"Authorization": f"Bearer {tokens['rider']}"},
+        json={
+            "commute_id": cid,
+            "rider_request_id": rid,
+            "ride_ids": [ride_id],
+            "meeting_mode": "route",
+        },
+    )
+    assert direct_blocked.status_code == 404
+
+    # Invalid booking_id on /reports returns 404
+    bad_rep = await client.post(
+        "/reports",
+        headers={"Authorization": f"Bearer {tokens['rider']}"},
+        json={"reported_id": ids["driver"], "booking_id": 99999, "reason": "Test"},
+    )
+    assert bad_rep.status_code == 404
 
     # Account deletion scrubs PII and blocks further /me access
     deleted = await client.delete("/me", headers={"Authorization": f"Bearer {tokens['rider']}"})

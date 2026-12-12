@@ -90,6 +90,28 @@ class CommutePatchIn(BaseModel):
     active: bool | None = None
     smoking_ok: bool | None = None
 
+    @field_validator("window_min")
+    @classmethod
+    def check_window(cls, v: int | None) -> int | None:
+        if v is not None and v not in ALLOWED_WINDOWS:
+            raise ValueError("window_min must be one of 5, 10, 15, 20, 30")
+        return v
+
+    @field_validator("max_detour_min")
+    @classmethod
+    def check_detour(cls, v: int | None) -> int | None:
+        if v is not None and v not in ALLOWED_DETOURS:
+            raise ValueError("max_detour_min must be 0 to 30 in steps of 5")
+        return v
+
+    @model_validator(mode="after")
+    def validate_optional_coords(self) -> "CommutePatchIn":
+        if self.origin_lat is not None and self.origin_lng is not None:
+            _check_supported_area(self.origin_lat, self.origin_lng, "origin")
+        if self.dest_lat is not None and self.dest_lng is not None:
+            _check_supported_area(self.dest_lat, self.dest_lng, "destination")
+        return self
+
 
 class CommuteOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -168,6 +190,20 @@ class RequestPatchIn(BaseModel):
     notify_on_match: bool | None = None
     non_smoking_only: bool | None = None
     active: bool | None = None
+
+    @field_validator("window_min")
+    @classmethod
+    def check_window(cls, v: int | None) -> int | None:
+        if v is not None and v not in ALLOWED_WINDOWS:
+            raise ValueError("window_min must be one of 5, 10, 15, 20, 30")
+        return v
+
+    @field_validator("max_walk_m")
+    @classmethod
+    def check_walk(cls, v: int | None) -> int | None:
+        if v is not None and v not in ALLOWED_WALKS:
+            raise ValueError("max_walk_m must be 200 to 1500 in steps of 100")
+        return v
 
 
 class RequestOut(BaseModel):

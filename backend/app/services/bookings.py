@@ -3,7 +3,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 from fastapi import HTTPException, status
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -12,6 +12,7 @@ from app.geo import LatLng, project_point_onto_route
 from app.models.auth import User
 from app.models.booking import AuditLog, Booking
 from app.models.commute import DriverCommute, Ride
+from app.models.safety import Block
 from app.schemas.booking import (
     AcceptIn,
     BookingCreateIn,
@@ -48,6 +49,34 @@ def _to_booking_out(b: Booking, ride_date=None) -> BookingOut:
     )
 
 
+async def _load_group_by_idempotency(
+    db: AsyncSession, rider_id: int, idempotency_key: str
+) -> RequestGroupOut | None:
+    gid = await db.scalar(
+        select(Booking.request_group_id).where(
+            Booking.rider_id == rider_id,
+            Booking.idempotency_key == idempotency_key,
+        )
+    )
+    if gid is None:
+        return None
+    pairs = (
+        await db.execute(
+            select(Booking, Ride.ride_date, Ride.commute_id)
+            .join(Ride, Booking.ride_id == Ride.id)
+            .where(Booking.request_group_id == gid)
+            .order_by(Ride.ride_date.asc())
+        )
+    ).all()
+    if not pairs:
+        return None
+    return RequestGroupOut(
+        request_group_id=gid,
+        commute_id=pairs[0][2],
+        bookings=[_to_booking_out(b, rdate) for b, rdate, _ in pairs],
+    )
+
+
 async def create_booking_group(
     db: AsyncSession,
     rider: User,
@@ -56,35 +85,9 @@ async def create_booking_group(
 ) -> RequestGroupOut:
     """Create one pending booking per chosen ride date in a single request group."""
     if idempotency_key:
-        existing = (
-            await db.scalars(
-                select(Booking, Ride.ride_date)
-                .join(Ride, Booking.ride_id == Ride.id)
-                .where(
-                    Booking.rider_id == rider.id,
-                    Booking.idempotency_key == idempotency_key,
-                )
-                .order_by(Ride.ride_date.asc())
-            )
-        ).all()
-        if existing:
-            # Re-fetch paired rows cleanly
-            pairs = (
-                await db.execute(
-                    select(Booking, Ride.ride_date, Ride.commute_id)
-                    .join(Ride, Booking.ride_id == Ride.id)
-                    .where(
-                        Booking.rider_id == rider.id,
-                        Booking.idempotency_key == idempotency_key,
-                    )
-                    .order_by(Ride.ride_date.asc())
-                )
-            ).all()
-            return RequestGroupOut(
-                request_group_id=pairs[0][0].request_group_id,
-                commute_id=pairs[0][2],
-                bookings=[_to_booking_out(b, rdate) for b, rdate, _ in pairs],
-            )
+        existing_group = await _load_group_by_idempotency(db, rider.id, idempotency_key)
+        if existing_group is not None:
+            return existing_group
 
     req = await get_owned_request(db, data.rider_request_id, rider)
     commute = await db.scalar(
@@ -95,6 +98,17 @@ async def create_booking_group(
         )
     )
     if commute is None or commute.user_id == rider.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Commute not found")
+
+    is_blocked = await db.scalar(
+        select(Block.blocker_id).where(
+            or_(
+                and_(Block.blocker_id == rider.id, Block.blocked_id == commute.user_id),
+                and_(Block.blocker_id == commute.user_id, Block.blocked_id == rider.id),
+            )
+        )
+    )
+    if is_blocked is not None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Commute not found")
 
     unique_ride_ids = sorted(set(data.ride_ids))
@@ -190,6 +204,10 @@ async def create_booking_group(
         await db.commit()
     except IntegrityError as exc:
         await db.rollback()
+        if idempotency_key:
+            existing_group = await _load_group_by_idempotency(db, rider.id, idempotency_key)
+            if existing_group is not None:
+                return existing_group
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail={
@@ -455,10 +473,23 @@ async def cancel_commute_dates(
             )
         )
     ).all()
+    ride_date_map = {r.id: r.ride_date for r in rides}
     for b in active_bookings:
         b.status = "cancelled_by_driver"
         b.decision_reason = data.reason.strip() if data.reason else None
         b.decided_at = now
+        await emit_notification(
+            db,
+            user_id=b.rider_id,
+            notif_type="cancelled",
+            payload={
+                "booking_id": b.id,
+                "ride_date": str(ride_date_map.get(b.ride_id, "")),
+                "by": "cancelled_by_driver",
+            },
+            dedupe_key=f"cancelled:{b.id}:{b.rider_id}",
+            email_template="booking_cancelled",
+        )
 
     db.add(
         AuditLog(

@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bell } from 'lucide-react';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { z } from 'zod';
 import { apiFetch } from '../api/client.js';
 import { BlockSchema, NotificationSchema } from '../api/schemas.js';
@@ -38,7 +38,13 @@ export function NotificationsPage() {
         )}
       </div>
 
-      {items.length === 0 ? (
+      {notifsQ.error && (
+        <ErrorBanner message={notifsQ.error.message} onRetry={() => notifsQ.refetch()} />
+      )}
+
+      {notifsQ.isLoading ? (
+        <p className="text-sm text-slate-500">Loading notifications…</p>
+      ) : items.length === 0 ? (
         <EmptyState icon={Bell} message={strings.notifications.empty} />
       ) : (
         <div className="space-y-2">
@@ -63,6 +69,13 @@ export function NotificationsPage() {
 export function ProfilePage() {
   const { user, logout, refreshMe } = useAuth();
   const qc = useQueryClient();
+  const nameId = useId();
+  const phoneId = useId();
+  const makeId = useId();
+  const colourId = useId();
+  const plateId = useId();
+  const seatsId = useId();
+
   const [name, setName] = useState(user?.name || '');
   const [phone, setPhone] = useState(user?.phone || '');
   const [smokingOk, setSmokingOk] = useState(Boolean(user?.smoking_ok));
@@ -114,13 +127,24 @@ export function ProfilePage() {
   };
 
   const unblock = async (uid) => {
-    await apiFetch(`/blocks/${uid}`, { method: 'DELETE' });
-    qc.invalidateQueries({ queryKey: ['blocks'] });
+    setError('');
+    try {
+      await apiFetch(`/blocks/${uid}`, { method: 'DELETE' });
+      qc.invalidateQueries({ queryKey: ['blocks'] });
+    } catch (err) {
+      setError(err.message);
+    }
   };
 
   const deleteAccount = async () => {
-    await apiFetch('/me', { method: 'DELETE' });
-    await logout();
+    setConfirmDelete(false);
+    setError('');
+    try {
+      await apiFetch('/me', { method: 'DELETE' });
+      await logout();
+    } catch (err) {
+      setError(err.message);
+    }
   };
 
   const domain = user?.email?.split('@')[1] || '';
@@ -131,7 +155,7 @@ export function ProfilePage() {
         <div>
           <h1 className="text-lg font-bold text-slate-900">{strings.profile.title}</h1>
           {domain && (
-            <span className="inline-block mt-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700">
+            <span className="inline-block mt-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-800">
               Verified: @{domain}
             </span>
           )}
@@ -146,13 +170,16 @@ export function ProfilePage() {
       </div>
 
       <ErrorBanner message={error} />
-      {savedMsg && <p className="text-xs font-medium text-emerald-700">{savedMsg}</p>}
+      {savedMsg && <p className="text-xs font-medium text-emerald-800">{savedMsg}</p>}
 
       <form onSubmit={saveProfile} className="rounded-2xl bg-white p-5 border border-slate-200 space-y-3">
         <h2 className="text-sm font-semibold text-slate-900">Your details</h2>
         <div>
-          <label className="block text-xs font-medium text-slate-700 mb-1">Name</label>
+          <label htmlFor={nameId} className="block text-xs font-medium text-slate-700 mb-1">
+            Name
+          </label>
           <input
+            id={nameId}
             type="text"
             required
             value={name}
@@ -161,27 +188,30 @@ export function ProfilePage() {
           />
         </div>
         <div>
-          <label className="block text-xs font-medium text-slate-700 mb-1">Phone</label>
+          <label htmlFor={phoneId} className="block text-xs font-medium text-slate-700 mb-1">
+            Phone
+          </label>
           <input
+            id={phoneId}
             type="tel"
             value={phone}
             onChange={(e) => setPhone(e.target.value)}
             className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
           />
-          <p className="mt-1 text-[11px] text-slate-500">{strings.profile.phoneNote}</p>
+          <p className="mt-1 text-xs text-slate-500">{strings.profile.phoneNote}</p>
         </div>
         <label className="flex items-center gap-2 text-xs text-slate-700">
           <input
             type="checkbox"
             checked={smokingOk}
             onChange={(e) => setSmokingOk(e.target.checked)}
-            className="accent-emerald-600"
+            className="accent-emerald-700"
           />
           Smoking ok
         </label>
         <button
           type="submit"
-          className="rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700 cursor-pointer"
+          className="rounded-lg bg-emerald-700 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-800 cursor-pointer"
         >
           {strings.profile.saveProfile}
         </button>
@@ -190,39 +220,63 @@ export function ProfilePage() {
       <form onSubmit={saveVehicle} className="rounded-2xl bg-white p-5 border border-slate-200 space-y-3">
         <h2 className="text-sm font-semibold text-slate-900">Vehicle (drivers)</h2>
         <div className="grid grid-cols-2 gap-3">
-          <input
-            type="text"
-            placeholder="Make (e.g. Swift)"
-            required
-            value={make}
-            onChange={(e) => setMake(e.target.value)}
-            className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-          />
-          <input
-            type="text"
-            placeholder="Colour"
-            required
-            value={colour}
-            onChange={(e) => setColour(e.target.value)}
-            className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-          />
-          <input
-            type="text"
-            placeholder="Plate (e.g. CG 07 AB 1234)"
-            required
-            value={plate}
-            onChange={(e) => setPlate(e.target.value)}
-            className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-          />
-          <input
-            type="number"
-            min={2}
-            max={7}
-            required
-            value={seats}
-            onChange={(e) => setSeats(e.target.value)}
-            className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-          />
+          <div>
+            <label htmlFor={makeId} className="block text-xs font-medium text-slate-700 mb-1">
+              Make & model
+            </label>
+            <input
+              id={makeId}
+              type="text"
+              placeholder="e.g. Swift"
+              required
+              value={make}
+              onChange={(e) => setMake(e.target.value)}
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            />
+          </div>
+          <div>
+            <label htmlFor={colourId} className="block text-xs font-medium text-slate-700 mb-1">
+              Colour
+            </label>
+            <input
+              id={colourId}
+              type="text"
+              placeholder="e.g. White"
+              required
+              value={colour}
+              onChange={(e) => setColour(e.target.value)}
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            />
+          </div>
+          <div>
+            <label htmlFor={plateId} className="block text-xs font-medium text-slate-700 mb-1">
+              Number plate
+            </label>
+            <input
+              id={plateId}
+              type="text"
+              placeholder="CG 07 AB 1234"
+              required
+              value={plate}
+              onChange={(e) => setPlate(e.target.value)}
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            />
+          </div>
+          <div>
+            <label htmlFor={seatsId} className="block text-xs font-medium text-slate-700 mb-1">
+              Total seats
+            </label>
+            <input
+              id={seatsId}
+              type="number"
+              min={2}
+              max={7}
+              required
+              value={seats}
+              onChange={(e) => setSeats(e.target.value)}
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            />
+          </div>
         </div>
         <button
           type="submit"
@@ -255,7 +309,7 @@ export function ProfilePage() {
       <button
         type="button"
         onClick={() => setConfirmDelete(true)}
-        className="text-xs font-semibold text-rose-600 hover:underline cursor-pointer"
+        className="text-xs font-semibold text-rose-700 hover:underline cursor-pointer"
       >
         {strings.profile.deleteAccount}
       </button>

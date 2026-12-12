@@ -14,6 +14,7 @@ class Settings(BaseSettings):
     cost_per_km_paise: int = 500
     door_radius_m: int = 1500
     tz: str = "Asia/Kolkata"
+    use_fake_routing: bool = False
     access_token_expire_minutes: int = 15
     refresh_token_expire_days: int = 14
     verification_code_expire_minutes: int = 30

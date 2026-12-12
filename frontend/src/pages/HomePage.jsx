@@ -1,10 +1,10 @@
 import { useQuery } from '@tanstack/react-query';
-import { Car, Compass, Inbox } from 'lucide-react';
+import { Calendar, Car, Compass, Inbox } from 'lucide-react';
 import { Link, useNavigate } from 'react-router';
 import { z } from 'zod';
 import { apiFetch } from '../api/client.js';
 import { CommuteSchema, MyRideItemSchema, RequestSchema } from '../api/schemas.js';
-import { EmptyState, StatusChip } from '../components/UiPrimitives.jsx';
+import { EmptyState, ErrorBanner, StatusChip } from '../components/UiPrimitives.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { strings } from '../strings/en.js';
 import { formatDaysMask } from '../utils/format.js';
@@ -35,22 +35,28 @@ export default function HomePage() {
 
   const upcoming = (upcomingQ.data || []).slice(0, 3);
   const pendingCount = (pendingQ.data || []).filter((r) => r.role === 'driver').length;
+  const activeError =
+    (mode === 'rider' ? requestsQ.error : commutesQ.error) || upcomingQ.error || pendingQ.error;
 
   return (
     <div className="space-y-6">
+      {activeError && <ErrorBanner message={activeError.message} />}
+
       {mode === 'rider' ? (
         <section className="space-y-3">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-base font-semibold text-slate-900">{strings.home.savedRequests}</h2>
             <button
               type="button"
               onClick={() => navigate('/requests/new')}
-              className="rounded-lg bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-700 cursor-pointer whitespace-nowrap"
+              className="rounded-lg bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-800 cursor-pointer whitespace-nowrap"
             >
               {strings.home.findRide}
             </button>
           </div>
-          {(requestsQ.data || []).length === 0 ? (
+          {requestsQ.isLoading ? (
+            <p className="text-sm text-slate-500">Loading requests…</p>
+          ) : (requestsQ.data || []).length === 0 ? (
             <EmptyState
               icon={Compass}
               message={strings.home.riderEmpty}
@@ -69,12 +75,13 @@ export default function HomePage() {
                       {req.pickup_label} → {req.dropoff_label}
                     </p>
                     <p className="text-xs text-slate-500 mt-0.5">
-                      {req.window_start_local.slice(0, 5)} ±{req.window_min}m · {formatDaysMask(req.days_mask)}
+                      {req.window_start_local.slice(0, 5)} ±{req.window_min}m ·{' '}
+                      {formatDaysMask(req.days_mask)}
                     </p>
                   </div>
                   <Link
                     to={`/requests/${req.id}/matches`}
-                    className="rounded-lg bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 whitespace-nowrap"
+                    className="rounded-lg bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 whitespace-nowrap"
                   >
                     View matches
                   </Link>
@@ -85,7 +92,7 @@ export default function HomePage() {
         </section>
       ) : (
         <section className="space-y-3">
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-base font-semibold text-slate-900">{strings.home.myCommutes}</h2>
             <div className="flex items-center gap-2">
               <Link
@@ -95,7 +102,7 @@ export default function HomePage() {
                 <Inbox className="w-3.5 h-3.5" />
                 {strings.nav.requestsInbox}
                 {pendingCount > 0 && (
-                  <span className="rounded-full bg-emerald-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                  <span className="rounded-full bg-emerald-700 px-1.5 py-0.5 text-xs font-bold text-white">
                     {pendingCount}
                   </span>
                 )}
@@ -103,14 +110,16 @@ export default function HomePage() {
               <button
                 type="button"
                 onClick={() => navigate('/commutes/new')}
-                className="rounded-lg bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-700 cursor-pointer whitespace-nowrap"
+                className="rounded-lg bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-800 cursor-pointer whitespace-nowrap"
               >
                 {strings.home.postCommute}
               </button>
             </div>
           </div>
 
-          {(commutesQ.data || []).length === 0 ? (
+          {commutesQ.isLoading ? (
+            <p className="text-sm text-slate-500">Loading commutes…</p>
+          ) : (commutesQ.data || []).length === 0 ? (
             <EmptyState
               icon={Car}
               message={strings.home.driverEmpty}
@@ -125,7 +134,8 @@ export default function HomePage() {
                     {c.origin_label} → {c.dest_label}
                   </p>
                   <p className="text-xs text-slate-500 mt-1">
-                    {c.depart_local_time.slice(0, 5)} · {c.seats} seats · {formatDaysMask(c.days_mask)}
+                    {c.depart_local_time.slice(0, 5)} · {c.seats} seats ·{' '}
+                    {formatDaysMask(c.days_mask)}
                   </p>
                 </div>
               ))}
@@ -136,8 +146,10 @@ export default function HomePage() {
 
       <section className="space-y-3">
         <h2 className="text-base font-semibold text-slate-900">{strings.home.upcomingTitle}</h2>
-        {upcoming.length === 0 ? (
-          <p className="text-sm text-slate-500">{strings.rides.empty}</p>
+        {upcomingQ.isLoading ? (
+          <p className="text-sm text-slate-500">Loading upcoming rides…</p>
+        ) : upcoming.length === 0 ? (
+          <EmptyState icon={Calendar} message={strings.rides.empty} />
         ) : (
           <div className="space-y-2">
             {upcoming.map((item) => (

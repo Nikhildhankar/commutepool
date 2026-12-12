@@ -120,6 +120,7 @@ async def get_my_rides(
         if other_user is None:
             continue
 
+        hide_labels = is_rider and booking.status == "pending"
         items.append(
             MyRideItemOut(
                 booking_id=booking.id,
@@ -128,8 +129,8 @@ async def get_my_rides(
                 ride_id=ride.id,
                 ride_date=ride.ride_date,
                 depart_local_time=commute.depart_local_time,
-                origin_label=commute.origin_label,
-                dest_label=commute.dest_label,
+                origin_label="Approx. pickup area" if hide_labels else commute.origin_label,
+                dest_label="Approx. drop-off area" if hide_labels else commute.dest_label,
                 role="rider" if is_rider else "driver",
                 other_user=UserPublicOut.from_user(other_user),
                 status=booking.status,
@@ -177,6 +178,47 @@ async def delete_me(
             )
             .values(status="cancelled_by_rider", decided_at=now)
         )
+        # Also cancel future rides & bookings where the deleted user is the driver
+        from app.services.notifications import emit_notification
+
+        driver_rides = (
+            await db.scalars(
+                select(Ride)
+                .join(DriverCommute, Ride.commute_id == DriverCommute.id)
+                .where(
+                    DriverCommute.user_id == user.id,
+                    Ride.ride_date >= today,
+                    Ride.status == "scheduled",
+                )
+            )
+        ).all()
+        if driver_rides:
+            d_ride_map = {r.id: r.ride_date for r in driver_rides}
+            for r in driver_rides:
+                r.status = "cancelled"
+            driver_bookings = (
+                await db.scalars(
+                    select(Booking).where(
+                        Booking.ride_id.in_(list(d_ride_map.keys())),
+                        Booking.status.in_(["pending", "accepted"]),
+                    )
+                )
+            ).all()
+            for b in driver_bookings:
+                b.status = "cancelled_by_driver"
+                b.decided_at = now
+                await emit_notification(
+                    db,
+                    user_id=b.rider_id,
+                    notif_type="cancelled",
+                    payload={
+                        "booking_id": b.id,
+                        "ride_date": str(d_ride_map[b.ride_id]),
+                        "by": "cancelled_by_driver",
+                    },
+                    dedupe_key=f"cancelled:{b.id}:{b.rider_id}",
+                    email_template="booking_cancelled",
+                )
     db.add(
         AuditLog(
             actor_id=user.id,

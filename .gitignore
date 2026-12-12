@@ -4,6 +4,10 @@
 .planning/
 .DS_Store
 
+# Database & local dev
+dev.db
+*.egg-info/
+
 # Environment & secrets
 .env
 .env.*

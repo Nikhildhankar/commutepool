@@ -46,7 +46,7 @@ export function LoginPage() {
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
             />
           </div>
           <div>
@@ -59,13 +59,13 @@ export function LoginPage() {
               required
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
             />
           </div>
           <button
             type="submit"
             disabled={busy}
-            className="w-full rounded-lg bg-emerald-600 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
+            className="w-full rounded-lg bg-emerald-700 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-50 cursor-pointer"
           >
             {busy ? 'Signing in…' : strings.auth.signIn}
           </button>
@@ -93,6 +93,7 @@ export function RegisterPage() {
   const [confirm, setConfirm] = useState('');
   const [code, setCode] = useState('');
   const [error, setError] = useState('');
+  const [resentMsg, setResentMsg] = useState('');
   const [busy, setBusy] = useState(false);
 
   const handleRegister = async (e) => {
@@ -138,9 +139,13 @@ export function RegisterPage() {
 
   const handleResend = async () => {
     setError('');
-    await apiFetch('/auth/resend', { method: 'POST', body: { email }, retry: false }).catch((err) =>
-      setError(err.message)
-    );
+    setResentMsg('');
+    try {
+      await apiFetch('/auth/resend', { method: 'POST', body: { email }, retry: false });
+      setResentMsg('Verification code resent.');
+    } catch (err) {
+      setError(err.message);
+    }
   };
 
   return (
@@ -152,10 +157,11 @@ export function RegisterPage() {
             <form onSubmit={handleRegister} className="mt-4 space-y-3.5">
               <ErrorBanner message={error} />
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">
+                <label htmlFor="reg-name" className="block text-xs font-medium text-slate-700 mb-1">
                   {strings.auth.name}
                 </label>
                 <input
+                  id="reg-name"
                   type="text"
                   required
                   maxLength={60}
@@ -165,23 +171,25 @@ export function RegisterPage() {
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">
+                <label htmlFor="reg-email" className="block text-xs font-medium text-slate-700 mb-1">
                   {strings.auth.email}
                 </label>
                 <input
+                  id="reg-email"
                   type="email"
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                 />
-                <p className="mt-1 text-[11px] text-slate-500">{strings.auth.emailHint}</p>
+                <p className="mt-1 text-xs text-slate-500">{strings.auth.emailHint}</p>
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">
+                <label htmlFor="reg-pw" className="block text-xs font-medium text-slate-700 mb-1">
                   {strings.auth.password}
                 </label>
                 <input
+                  id="reg-pw"
                   type="password"
                   required
                   minLength={8}
@@ -195,10 +203,11 @@ export function RegisterPage() {
                 )}
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">
+                <label htmlFor="reg-confirm" className="block text-xs font-medium text-slate-700 mb-1">
                   {strings.auth.confirmPassword}
                 </label>
                 <input
+                  id="reg-confirm"
                   type="password"
                   required
                   value={confirm}
@@ -209,7 +218,7 @@ export function RegisterPage() {
               <button
                 type="submit"
                 disabled={busy}
-                className="w-full rounded-lg bg-emerald-600 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700 cursor-pointer"
+                className="w-full rounded-lg bg-emerald-700 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800 cursor-pointer"
               >
                 {busy ? 'Creating…' : strings.auth.createAccount}
               </button>
@@ -227,11 +236,13 @@ export function RegisterPage() {
             <p className="mt-1 text-sm text-slate-600">Enter the 6-digit code sent to {email}.</p>
             <form onSubmit={handleVerify} className="mt-4 space-y-4">
               <ErrorBanner message={error} />
+              {resentMsg && <p className="text-xs font-medium text-emerald-800">{resentMsg}</p>}
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">
+                <label htmlFor="verify-code" className="block text-xs font-medium text-slate-700 mb-1">
                   {strings.auth.verifyCodeLabel}
                 </label>
                 <input
+                  id="verify-code"
                   type="text"
                   required
                   maxLength={6}
@@ -244,7 +255,7 @@ export function RegisterPage() {
               <button
                 type="submit"
                 disabled={busy}
-                className="w-full rounded-lg bg-emerald-600 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700 cursor-pointer"
+                className="w-full rounded-lg bg-emerald-700 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800 cursor-pointer"
               >
                 {strings.auth.verifyBtn}
               </button>

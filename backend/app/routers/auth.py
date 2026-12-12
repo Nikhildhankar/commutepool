@@ -80,6 +80,7 @@ async def login(
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> TokenOut:
     client_ip = request.client.host if request.client else "unknown"
+    rate_limiter.check(f"login_ip:{client_ip}")
     rate_limiter.check(f"login:{client_ip}:{body.email.strip().lower()}")
     user = await authenticate_user(db, body.email, body.password)
     access_token, raw_refresh = await issue_tokens(db, user)

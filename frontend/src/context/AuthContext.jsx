@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { apiFetch, setAccessToken } from '../api/client.js';
+import { apiFetch, setAccessToken, singleFlightRefresh } from '../api/client.js';
 import { UserMeSchema } from '../api/schemas.js';
 
 const AuthContext = createContext(null);
@@ -29,14 +29,9 @@ export function AuthProvider({ children }) {
     let active = true;
     (async () => {
       try {
-        const res = await fetch(`${import.meta.env.VITE_API_BASE || '/api'}/auth/refresh`, {
-          method: 'POST',
-          credentials: 'include',
-        });
-        if (res.ok) {
-          const data = await res.json();
-          setAccessToken(data.access_token);
-          if (active) await refreshMe();
+        const token = await singleFlightRefresh();
+        if (token && active) {
+          await refreshMe();
         }
       } finally {
         if (active) setLoading(false);

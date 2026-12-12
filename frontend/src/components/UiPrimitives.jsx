@@ -1,5 +1,6 @@
 import { AlertCircle, CheckCircle2, Clock, Info, Minus, Plus, XCircle } from 'lucide-react';
-import { DAY_LABELS, cn } from '../utils/format.js';
+import { useEffect, useId } from 'react';
+import { DAY_LABELS, cn, localTodayISO } from '../utils/format.js';
 
 /** C2: DayChips (Mon-Sun 7-bit mask) */
 export function DayChips({ mask, onChange }) {
@@ -20,7 +21,7 @@ export function DayChips({ mask, onChange }) {
             className={cn(
               'px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer',
               active
-                ? 'bg-emerald-600 text-white border-emerald-600'
+                ? 'bg-emerald-700 text-white border-emerald-700'
                 : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
             )}
           >
@@ -34,23 +35,31 @@ export function DayChips({ mask, onChange }) {
 
 /** C3: TimeWindowInput */
 export function TimeWindowInput({ time, windowMin, onTimeChange, onWindowChange, label }) {
+  const timeId = useId();
+  const winId = useId();
   return (
     <div className="grid grid-cols-2 gap-3">
       <div>
-        <label className="block text-xs font-medium text-slate-700 mb-1">{label}</label>
+        <label htmlFor={timeId} className="block text-xs font-medium text-slate-700 mb-1">
+          {label}
+        </label>
         <input
+          id={timeId}
           type="time"
           value={time}
           onChange={(e) => onTimeChange(e.target.value)}
-          className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+          className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
         />
       </div>
       <div>
-        <label className="block text-xs font-medium text-slate-700 mb-1">Flexibility</label>
+        <label htmlFor={winId} className="block text-xs font-medium text-slate-700 mb-1">
+          Flexibility
+        </label>
         <select
+          id={winId}
           value={windowMin}
           onChange={(e) => onWindowChange(Number(e.target.value))}
-          className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+          className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
         >
           {[5, 10, 15, 20, 30].map((m) => (
             <option key={m} value={m}>
@@ -65,27 +74,35 @@ export function TimeWindowInput({ time, windowMin, onTimeChange, onWindowChange,
 
 /** C4: DateRangeInput */
 export function DateRangeInput({ startDate, endDate, onStartChange, onEndChange }) {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localTodayISO();
+  const startId = useId();
+  const endId = useId();
   return (
     <div className="grid grid-cols-2 gap-3">
       <div>
-        <label className="block text-xs font-medium text-slate-700 mb-1">Start date</label>
+        <label htmlFor={startId} className="block text-xs font-medium text-slate-700 mb-1">
+          Start date
+        </label>
         <input
+          id={startId}
           type="date"
           min={today}
           value={startDate}
           onChange={(e) => onStartChange(e.target.value)}
-          className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+          className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
         />
       </div>
       <div>
-        <label className="block text-xs font-medium text-slate-700 mb-1">End date (optional)</label>
+        <label htmlFor={endId} className="block text-xs font-medium text-slate-700 mb-1">
+          End date (optional)
+        </label>
         <input
+          id={endId}
           type="date"
           min={startDate || today}
           value={endDate}
           onChange={(e) => onEndChange(e.target.value)}
-          className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+          className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
         />
       </div>
     </div>
@@ -161,13 +178,38 @@ export function StatusChip({ status }) {
   );
 }
 
-/** C10: ConfirmDialog */
-export function ConfirmDialog({ open, title, message, confirmLabel = 'Confirm', onCancel, onConfirm, danger = false }) {
+/** C10: ConfirmDialog with ARIA dialog semantics and Escape support */
+export function ConfirmDialog({
+  open,
+  title,
+  message,
+  confirmLabel = 'Confirm',
+  onCancel,
+  onConfirm,
+  danger = false,
+}) {
+  const titleId = useId();
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKey = (e) => {
+      if (e.key === 'Escape') onCancel();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onCancel]);
+
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby={titleId}
+    >
       <div className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-xl border border-slate-200">
-        <h3 className="text-base font-semibold text-slate-900">{title}</h3>
+        <h3 id={titleId} className="text-base font-semibold text-slate-900">
+          {title}
+        </h3>
         <p className="mt-2 text-sm text-slate-600">{message}</p>
         <div className="mt-5 flex justify-end gap-2">
           <button
@@ -182,7 +224,7 @@ export function ConfirmDialog({ open, title, message, confirmLabel = 'Confirm', 
             onClick={onConfirm}
             className={cn(
               'px-4 py-2 rounded-lg text-sm font-medium text-white cursor-pointer',
-              danger ? 'bg-rose-600 hover:bg-rose-700' : 'bg-emerald-600 hover:bg-emerald-700'
+              danger ? 'bg-rose-700 hover:bg-rose-800' : 'bg-emerald-700 hover:bg-emerald-800'
             )}
           >
             {confirmLabel}
@@ -203,7 +245,7 @@ export function EmptyState({ icon: Icon, message, actionLabel, onAction }) {
         <button
           type="button"
           onClick={onAction}
-          className="mt-4 inline-flex items-center justify-center rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700 cursor-pointer whitespace-nowrap"
+          className="mt-4 inline-flex items-center justify-center rounded-lg bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800 cursor-pointer whitespace-nowrap"
         >
           {actionLabel}
         </button>
@@ -216,7 +258,7 @@ export function EmptyState({ icon: Icon, message, actionLabel, onAction }) {
 export function InlineError({ message }) {
   if (!message) return null;
   return (
-    <p className="mt-1 flex items-center gap-1 text-xs text-rose-600">
+    <p className="mt-1 flex items-center gap-1 text-xs text-rose-700">
       <AlertCircle className="w-3.5 h-3.5 shrink-0" />
       <span>{message}</span>
     </p>
@@ -226,7 +268,10 @@ export function InlineError({ message }) {
 export function ErrorBanner({ message, onRetry }) {
   if (!message) return null;
   return (
-    <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800 flex items-center justify-between gap-3">
+    <div
+      role="alert"
+      className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-900 flex items-center justify-between gap-3"
+    >
       <div className="flex items-center gap-2">
         <AlertCircle className="w-4 h-4 shrink-0" />
         <span>{message}</span>
@@ -235,7 +280,7 @@ export function ErrorBanner({ message, onRetry }) {
         <button
           type="button"
           onClick={onRetry}
-          className="px-3 py-1 rounded-md bg-white border border-rose-300 text-xs font-medium text-rose-700 hover:bg-rose-100 cursor-pointer whitespace-nowrap"
+          className="px-3 py-1 rounded-md bg-white border border-rose-300 text-xs font-medium text-rose-800 hover:bg-rose-100 cursor-pointer whitespace-nowrap"
         >
           Retry
         </button>

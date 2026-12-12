@@ -165,7 +165,7 @@ async def test_concurrent_accept_last_seat_never_overbooks(
     assert b1.status_code == 201
     gid1 = b1.json()["request_group_id"]
 
-    # Idempotency replay returns same group without duplicate
+    # Idempotency replay returns same group with ALL bookings (not just first)
     b1_replay = await client.post(
         "/bookings",
         headers={"Authorization": f"Bearer {tokens['r1']}", "Idempotency-Key": "idem-r1"},
@@ -177,6 +177,7 @@ async def test_concurrent_accept_last_seat_never_overbooks(
         },
     )
     assert b1_replay.json()["request_group_id"] == gid1
+    assert len(b1_replay.json()["bookings"]) == 2
 
     # Duplicate active booking without idempotency key fails 409
     b1_dup = await client.post(
