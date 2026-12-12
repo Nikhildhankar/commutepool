@@ -73,6 +73,7 @@ async def register_user(
         email=data.email,
         password_hash=hash_password(data.password),
         name=data.name.strip(),
+        verified_at=None if settings.require_email_verification else datetime.now(UTC),
     )
     db.add(user)
     try:
@@ -87,7 +88,8 @@ async def register_user(
             },
         ) from exc
 
-    await _create_and_send_verification(db, user, email_sender)
+    if settings.require_email_verification:
+        await _create_and_send_verification(db, user, email_sender)
     await db.commit()
     await db.refresh(user)
     return user

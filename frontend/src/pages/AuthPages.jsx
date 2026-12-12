@@ -109,12 +109,17 @@ export function RegisterPage() {
     }
     setBusy(true);
     try {
-      await apiFetch('/auth/register', {
+      const reg = await apiFetch('/auth/register', {
         method: 'POST',
         body: { name, email, password },
         retry: false,
       });
-      setStep('verify');
+      if (reg?.verified) {
+        await login(email, password);
+        navigate('/profile');
+      } else {
+        setStep('verify');
+      }
     } catch (err) {
       setError(err.message);
     } finally {

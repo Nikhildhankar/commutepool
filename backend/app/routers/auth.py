@@ -44,7 +44,7 @@ async def register(
     client_ip = request.client.host if request.client else "unknown"
     rate_limiter.check(f"register:{client_ip}")
     user = await register_user(db, body, email_sender)
-    return {"id": user.id, "email": user.email, "verified": False}
+    return {"id": user.id, "email": user.email, "verified": user.verified_at is not None}
 
 
 @router.post("/verify")

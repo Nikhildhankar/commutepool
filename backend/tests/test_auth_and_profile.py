@@ -52,8 +52,27 @@ async def client_and_mail() -> AsyncIterator[
 @pytest.mark.asyncio
 async def test_register_domain_check_and_unverified_blocked(
     client_and_mail: tuple[httpx.AsyncClient, MemoryEmailSender, async_sessionmaker],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    from app.core.config import settings
+
     client, mail, _ = client_and_mail
+
+    # Auto-verified when require_email_verification=False (local dev default)
+    monkeypatch.setattr(settings, "require_email_verification", False)
+    auto_reg = await client.post(
+        "/auth/register",
+        json={
+            "name": "Auto User",
+            "email": "auto.user@gmail.com",
+            "password": "strongpassword1",
+        },
+    )
+    assert auto_reg.status_code == 201
+    assert auto_reg.json()["verified"] is True
+
+    # Enable verification gate and test 6-digit code flow
+    monkeypatch.setattr(settings, "require_email_verification", True)
 
     # Any personal email (e.g. @gmail.com) is allowed and sends 6-digit verification code
     open_reg = await client.post(
@@ -155,10 +174,11 @@ async def test_refresh_rotation_and_reuse_detection(
         "/auth/register",
         json={"name": "Karan", "email": "karan@campus.edu.in", "password": "strongpassword1"},
     )
-    await client.post(
-        "/auth/verify",
-        json={"email": "karan@campus.edu.in", "code": mail.sent[0].code},
-    )
+    if mail.sent:
+        await client.post(
+            "/auth/verify",
+            json={"email": "karan@campus.edu.in", "code": mail.sent[0].code},
+        )
     login = await client.post(
         "/auth/login",
         json={"email": "karan@campus.edu.in", "password": "strongpassword1"},
@@ -205,10 +225,11 @@ async def test_profile_vehicle_and_public_schema_hides_pii(
         "/auth/register",
         json={"name": "Karan Verma", "email": "karan@campus.edu.in", "password": "strongpassword1"},
     )
-    await client.post(
-        "/auth/verify",
-        json={"email": "karan@campus.edu.in", "code": mail.sent[0].code},
-    )
+    if mail.sent:
+        await client.post(
+            "/auth/verify",
+            json={"email": "karan@campus.edu.in", "code": mail.sent[0].code},
+        )
     login = await client.post(
         "/auth/login",
         json={"email": "karan@campus.edu.in", "password": "strongpassword1"},
@@ -248,7 +269,11 @@ async def test_profile_vehicle_and_public_schema_hides_pii(
 @pytest.mark.asyncio
 async def test_expired_verification_code_rejected(
     client_and_mail: tuple[httpx.AsyncClient, MemoryEmailSender, async_sessionmaker],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "require_email_verification", True)
     client, mail, session_factory = client_and_mail
     await client.post(
         "/auth/register",
