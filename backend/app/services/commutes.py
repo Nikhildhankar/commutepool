@@ -1,0 +1,344 @@
+from fastapi import HTTPException, status
+from sqlalchemy import select, text, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.config import settings
+from app.geo import haversine_m
+from app.models.auth import User
+from app.models.commute import DriverCommute, Ride, RiderRequest
+from app.routing import (
+    OsrmRoutingProvider,
+    RoutingProvider,
+    RoutingUnavailableError,
+    UnroutableError,
+)
+from app.schemas.commute import (
+    CommuteCreateIn,
+    CommutePatchIn,
+    RequestCreateIn,
+    RequestPatchIn,
+)
+from app.services.ride_gen import generate_rides_for_commute, today_local
+
+
+def get_routing_provider() -> RoutingProvider:
+    """FastAPI dependency returning the configured RoutingProvider."""
+    return OsrmRoutingProvider(settings.osrm_url)
+
+
+async def _sync_commute_postgis(db: AsyncSession, commute: DriverCommute) -> None:
+    """Populate PostGIS geography columns when running on PostgreSQL."""
+    if db.bind is None or db.bind.dialect.name != "postgresql":
+        return
+    if len(commute.route_coords) < 2:
+        return
+    line_wkt = "LINESTRING(" + ", ".join(f"{lng} {lat}" for lat, lng in commute.route_coords) + ")"
+    await db.execute(
+        text(
+            "UPDATE driver_commutes SET "
+            "origin_geom = ST_SetSRID(ST_MakePoint(:olng, :olat), 4326)::geography, "
+            "dest_geom = ST_SetSRID(ST_MakePoint(:dlng, :dlat), 4326)::geography, "
+            "route_geog = ST_GeogFromText(:wkt) "
+            "WHERE id = :cid"
+        ),
+        {
+            "olng": commute.origin_lng,
+            "olat": commute.origin_lat,
+            "dlng": commute.dest_lng,
+            "dlat": commute.dest_lat,
+            "wkt": line_wkt,
+            "cid": commute.id,
+        },
+    )
+
+
+async def _sync_request_postgis(db: AsyncSession, req: RiderRequest) -> None:
+    if db.bind is None or db.bind.dialect.name != "postgresql":
+        return
+    await db.execute(
+        text(
+            "UPDATE rider_requests SET "
+            "pickup_geom = ST_SetSRID(ST_MakePoint(:plng, :plat), 4326)::geography, "
+            "dropoff_geom = ST_SetSRID(ST_MakePoint(:dlng, :dlat), 4326)::geography "
+            "WHERE id = :rid"
+        ),
+        {
+            "plng": req.pickup_lng,
+            "plat": req.pickup_lat,
+            "dlng": req.dropoff_lng,
+            "dlat": req.dropoff_lat,
+            "rid": req.id,
+        },
+    )
+
+
+async def _has_future_accepted_bookings(db: AsyncSession, commute_id: int) -> bool:
+    """Check if future accepted bookings exist (enabled once bookings table exists in Phase 6)."""
+    if "bookings" not in db.bind.dialect.get_table_names if False else True:
+        # Safe check via metadata or table existence
+        from app.core.db import Base
+
+        if "bookings" not in Base.metadata.tables:
+            return False
+        bookings_tbl = Base.metadata.tables["bookings"]
+        rides_tbl = Base.metadata.tables["rides"]
+        stmt = (
+            select(bookings_tbl.c.id)
+            .select_from(bookings_tbl.join(rides_tbl, bookings_tbl.c.ride_id == rides_tbl.c.id))
+            .where(
+                rides_tbl.c.commute_id == commute_id,
+                rides_tbl.c.ride_date >= today_local(),
+                bookings_tbl.c.status == "accepted",
+            )
+            .limit(1)
+        )
+        return (await db.scalar(stmt)) is not None
+
+
+async def create_commute(
+    db: AsyncSession,
+    user: User,
+    data: CommuteCreateIn,
+    routing: RoutingProvider,
+) -> DriverCommute:
+    if user.vehicle is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={
+                "code": "vehicle_required",
+                "message": "Please add your vehicle in Profile before posting a commute.",
+            },
+        )
+    if data.seats > user.vehicle.seats - 1:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={
+                "code": "seats_exceed_vehicle",
+                "message": f"Seats offered cannot exceed {user.vehicle.seats - 1}.",
+            },
+        )
+
+    try:
+        route_res = await routing.route(
+            [(data.origin_lat, data.origin_lng), (data.dest_lat, data.dest_lng)]
+        )
+    except UnroutableError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={
+                "code": "unroutable",
+                "message": "We could not find a driving route between these points.",
+            },
+        ) from exc
+    except RoutingUnavailableError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={
+                "code": "routing_unavailable",
+                "message": "Routing is temporarily unavailable. Try again shortly.",
+            },
+        ) from exc
+
+    commute = DriverCommute(
+        user_id=user.id,
+        community_id=user.community_id,
+        origin_lat=data.origin_lat,
+        origin_lng=data.origin_lng,
+        dest_lat=data.dest_lat,
+        dest_lng=data.dest_lng,
+        origin_label=data.origin_label.strip(),
+        dest_label=data.dest_label.strip(),
+        depart_local_time=data.depart_local_time,
+        window_min=data.window_min,
+        days_mask=data.days_mask,
+        seats=data.seats,
+        max_detour_min=data.max_detour_min,
+        start_date=data.start_date,
+        end_date=data.end_date,
+        smoking_ok=data.smoking_ok,
+        route_coords=[[lat, lng] for lat, lng in route_res.geometry],
+        route_duration_s=route_res.duration_s,
+        route_distance_m=route_res.distance_m,
+    )
+    db.add(commute)
+    await db.flush()
+    await _sync_commute_postgis(db, commute)
+    await generate_rides_for_commute(db, commute)
+    await db.commit()
+    await db.refresh(commute)
+    return commute
+
+
+async def get_owned_commute(db: AsyncSession, commute_id: int, user: User) -> DriverCommute:
+    commute = await db.scalar(
+        select(DriverCommute).where(
+            DriverCommute.id == commute_id,
+            DriverCommute.user_id == user.id,
+            DriverCommute.community_id == user.community_id,
+        )
+    )
+    if commute is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Commute not found")
+    return commute
+
+
+async def update_commute(
+    db: AsyncSession,
+    user: User,
+    commute_id: int,
+    data: CommutePatchIn,
+    routing: RoutingProvider,
+) -> DriverCommute:
+    commute = await get_owned_commute(db, commute_id, user)
+    route_changed = any(
+        getattr(data, f) is not None
+        for f in ("origin_lat", "origin_lng", "dest_lat", "dest_lng")
+    )
+    schedule_changed = (
+        data.depart_local_time is not None or data.days_mask is not None
+    )
+
+    if (route_changed or schedule_changed) and await _has_future_accepted_bookings(db, commute.id):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "code": "has_accepted_bookings",
+                "message": "Cancel or finish your accepted rides to change these.",
+            },
+        )
+
+    if route_changed:
+        olat = data.origin_lat if data.origin_lat is not None else commute.origin_lat
+        olng = data.origin_lng if data.origin_lng is not None else commute.origin_lng
+        dlat = data.dest_lat if data.dest_lat is not None else commute.dest_lat
+        dlng = data.dest_lng if data.dest_lng is not None else commute.dest_lng
+        if haversine_m((olat, olng), (dlat, dlng)) < 500.0:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Origin and destination must be at least 500 m apart",
+            )
+        try:
+            res = await routing.route([(olat, olng), (dlat, dlng)])
+        except UnroutableError as exc:
+            raise HTTPException(status_code=400, detail="No driving route found") from exc
+        except RoutingUnavailableError as exc:
+            raise HTTPException(status_code=503, detail="Routing temporarily unavailable") from exc
+        commute.origin_lat, commute.origin_lng = olat, olng
+        commute.dest_lat, commute.dest_lng = dlat, dlng
+        commute.route_coords = [[lat, lng] for lat, lng in res.geometry]
+        commute.route_duration_s = res.duration_s
+        commute.route_distance_m = res.distance_m
+
+    for field in (
+        "origin_label",
+        "dest_label",
+        "depart_local_time",
+        "window_min",
+        "days_mask",
+        "max_detour_min",
+        "active",
+        "smoking_ok",
+    ):
+        val = getattr(data, field)
+        if val is not None:
+            setattr(commute, field, val)
+
+    if data.seats is not None:
+        if user.vehicle and data.seats > user.vehicle.seats - 1:
+            raise HTTPException(status_code=400, detail="Seats exceed vehicle capacity")
+        commute.seats = data.seats
+        await db.execute(
+            update(Ride)
+            .where(
+                Ride.commute_id == commute.id,
+                Ride.ride_date >= today_local(),
+                Ride.status == "scheduled",
+            )
+            .values(seats_total=data.seats)
+        )
+
+    await _sync_commute_postgis(db, commute)
+    await db.commit()
+    await db.refresh(commute)
+    return commute
+
+
+async def delete_commute(db: AsyncSession, user: User, commute_id: int) -> None:
+    commute = await get_owned_commute(db, commute_id, user)
+    commute.active = False
+    await db.execute(
+        update(Ride)
+        .where(Ride.commute_id == commute.id, Ride.ride_date >= today_local())
+        .values(status="cancelled")
+    )
+    await db.commit()
+
+
+async def create_request(db: AsyncSession, user: User, data: RequestCreateIn) -> RiderRequest:
+    req = RiderRequest(
+        user_id=user.id,
+        community_id=user.community_id,
+        pickup_lat=data.pickup_lat,
+        pickup_lng=data.pickup_lng,
+        dropoff_lat=data.dropoff_lat,
+        dropoff_lng=data.dropoff_lng,
+        pickup_label=data.pickup_label.strip(),
+        dropoff_label=data.dropoff_label.strip(),
+        window_start_local=data.window_start_local,
+        window_min=data.window_min,
+        days_mask=data.days_mask,
+        max_walk_m=data.max_walk_m,
+        start_date=data.start_date,
+        end_date=data.end_date,
+        notify_on_match=data.notify_on_match,
+        non_smoking_only=data.non_smoking_only,
+    )
+    db.add(req)
+    await db.flush()
+    await _sync_request_postgis(db, req)
+    await db.commit()
+    await db.refresh(req)
+    return req
+
+
+async def get_owned_request(db: AsyncSession, request_id: int, user: User) -> RiderRequest:
+    req = await db.scalar(
+        select(RiderRequest).where(
+            RiderRequest.id == request_id,
+            RiderRequest.user_id == user.id,
+            RiderRequest.community_id == user.community_id,
+        )
+    )
+    if req is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Request not found")
+    return req
+
+
+async def update_request(
+    db: AsyncSession,
+    user: User,
+    request_id: int,
+    data: RequestPatchIn,
+) -> RiderRequest:
+    req = await get_owned_request(db, request_id, user)
+    for field in (
+        "window_start_local",
+        "window_min",
+        "days_mask",
+        "max_walk_m",
+        "notify_on_match",
+        "non_smoking_only",
+        "active",
+    ):
+        val = getattr(data, field)
+        if val is not None:
+            setattr(req, field, val)
+    await db.commit()
+    await db.refresh(req)
+    return req
+
+
+async def delete_request(db: AsyncSession, user: User, request_id: int) -> None:
+    req = await get_owned_request(db, request_id, user)
+    req.active = False
+    await db.commit()

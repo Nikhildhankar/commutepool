@@ -1,0 +1,24 @@
+# Local AI agent & toolkit configuration
+.agent/
+.agents/
+.planning/
+.DS_Store
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# OSRM map artifacts
+osrm-data/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+
+# Node / Frontend
+node_modules/
+frontend/dist/

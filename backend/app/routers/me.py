@@ -1,0 +1,189 @@
+from datetime import UTC, datetime
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, Depends, Query, status
+from sqlalchemy import or_, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
+
+from app.core.db import get_db
+from app.models.auth import RefreshToken, User
+from app.models.booking import AuditLog, Booking
+from app.models.commute import DriverCommute, Ride, RiderRequest
+from app.schemas.auth import UserMeOut, UserPatchIn, UserPublicOut, VehicleOut, VehiclePutIn
+from app.schemas.safety import MyRideItemOut
+from app.services.auth import get_current_verified_user, upsert_vehicle
+from app.services.ride_gen import today_local
+
+router = APIRouter(prefix="/me", tags=["me"])
+
+
+def _to_me_out(user: User) -> UserMeOut:
+    return UserMeOut(
+        id=user.id,
+        community_id=user.community_id,
+        email=user.email,
+        name=user.name,
+        phone=user.phone,
+        smoking_ok=user.smoking_ok,
+        verified_at=user.verified_at,
+        vehicle=VehicleOut.model_validate(user.vehicle) if user.vehicle else None,
+    )
+
+
+@router.get("", response_model=UserMeOut)
+async def get_me(
+    user: Annotated[User, Depends(get_current_verified_user)],
+) -> UserMeOut:
+    return _to_me_out(user)
+
+
+@router.patch("", response_model=UserMeOut)
+async def patch_me(
+    body: UserPatchIn,
+    user: Annotated[User, Depends(get_current_verified_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> UserMeOut:
+    if body.name is not None:
+        user.name = body.name.strip()
+    if body.phone is not None:
+        user.phone = body.phone.strip()
+    if body.smoking_ok is not None:
+        user.smoking_ok = body.smoking_ok
+    await db.commit()
+    await db.refresh(user)
+    return _to_me_out(user)
+
+
+@router.put("/vehicle", response_model=VehicleOut)
+async def put_vehicle(
+    body: VehiclePutIn,
+    user: Annotated[User, Depends(get_current_verified_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> VehicleOut:
+    vehicle = await upsert_vehicle(db, user, body)
+    return VehicleOut.model_validate(vehicle)
+
+
+@router.get("/rides", response_model=list[MyRideItemOut])
+async def get_my_rides(
+    user: Annotated[User, Depends(get_current_verified_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+    tab: Literal["upcoming", "requests", "past"] = Query(default="upcoming"),
+) -> list[MyRideItemOut]:
+    today = today_local()
+    rows = (
+        await db.execute(
+            select(Booking, Ride, DriverCommute)
+            .join(Ride, Booking.ride_id == Ride.id)
+            .join(DriverCommute, Ride.commute_id == DriverCommute.id)
+            .where(
+                DriverCommute.community_id == user.community_id,
+                or_(Booking.rider_id == user.id, DriverCommute.user_id == user.id),
+            )
+            .order_by(Ride.ride_date.asc(), Booking.id.desc())
+        )
+    ).all()
+
+    other_ids = {
+        commute.user_id if booking.rider_id == user.id else booking.rider_id
+        for booking, _, commute in rows
+    }
+    users_by_id: dict[int, User] = {}
+    if other_ids:
+        urows = (
+            await db.scalars(
+                select(User).options(selectinload(User.vehicle)).where(User.id.in_(other_ids))
+            )
+        ).all()
+        users_by_id = {u.id: u for u in urows}
+
+    items: list[MyRideItemOut] = []
+    for booking, ride, commute in rows:
+        is_past_date = ride.ride_date < today
+        is_finalized_non_accepted = booking.status in {
+            "declined",
+            "expired",
+            "cancelled_by_rider",
+            "cancelled_by_driver",
+        }
+        if tab == "upcoming" and not (booking.status == "accepted" and not is_past_date):
+            continue
+        if tab == "requests" and not (booking.status == "pending" and not is_past_date):
+            continue
+        if tab == "past" and not (is_past_date or is_finalized_non_accepted):
+            continue
+
+        is_rider = booking.rider_id == user.id
+        other_id = commute.user_id if is_rider else booking.rider_id
+        other_user = users_by_id.get(other_id)
+        if other_user is None:
+            continue
+
+        items.append(
+            MyRideItemOut(
+                booking_id=booking.id,
+                request_group_id=booking.request_group_id,
+                commute_id=commute.id,
+                ride_id=ride.id,
+                ride_date=ride.ride_date,
+                depart_local_time=commute.depart_local_time,
+                origin_label=commute.origin_label,
+                dest_label=commute.dest_label,
+                role="rider" if is_rider else "driver",
+                other_user=UserPublicOut.from_user(other_user),
+                status=booking.status,
+                meeting_mode=booking.meeting_mode,
+                cost_share_paise=booking.cost_share_paise,
+            )
+        )
+    return items
+
+
+@router.delete("", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_me(
+    user: Annotated[User, Depends(get_current_verified_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> None:
+    """Scrub PII, revoke tokens, deactivate commutes/requests, and cancel future bookings."""
+    now = datetime.now(UTC)
+    today = today_local()
+    user.name = "Deleted User"
+    user.phone = None
+    user.email = f"deleted-{user.id}@deleted.invalid"
+    user.deleted_at = now
+
+    await db.execute(
+        update(RefreshToken)
+        .where(RefreshToken.user_id == user.id, RefreshToken.revoked_at.is_(None))
+        .values(revoked_at=now)
+    )
+    await db.execute(
+        update(DriverCommute).where(DriverCommute.user_id == user.id).values(active=False)
+    )
+    await db.execute(
+        update(RiderRequest).where(RiderRequest.user_id == user.id).values(active=False)
+    )
+    future_ride_ids = (
+        await db.scalars(select(Ride.id).where(Ride.ride_date >= today))
+    ).all()
+    if future_ride_ids:
+        await db.execute(
+            update(Booking)
+            .where(
+                Booking.rider_id == user.id,
+                Booking.ride_id.in_(future_ride_ids),
+                Booking.status.in_(["pending", "accepted"]),
+            )
+            .values(status="cancelled_by_rider", decided_at=now)
+        )
+    db.add(
+        AuditLog(
+            actor_id=user.id,
+            action="account_deleted",
+            entity="user",
+            entity_id=str(user.id),
+            payload={},
+        )
+    )
+    await db.commit()

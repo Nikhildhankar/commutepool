@@ -1,0 +1,115 @@
+from typing import Annotated
+
+from fastapi import APIRouter, Cookie, Depends, Request, Response, status
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.config import settings
+from app.core.db import get_db
+from app.core.rate_limit import rate_limiter
+from app.schemas.auth import LoginIn, RegisterIn, ResendIn, TokenOut, VerifyIn
+from app.services.auth import (
+    authenticate_user,
+    issue_tokens,
+    register_user,
+    resend_verification,
+    revoke_refresh_token,
+    rotate_refresh_token,
+    verify_email_code,
+)
+from app.services.email import EmailSender, get_email_sender
+
+router = APIRouter(prefix="/auth", tags=["auth"])
+REFRESH_COOKIE_NAME = "commutepool_refresh"
+
+
+def _set_refresh_cookie(response: Response, raw_refresh: str) -> None:
+    response.set_cookie(
+        key=REFRESH_COOKIE_NAME,
+        value=raw_refresh,
+        httponly=True,
+        secure=settings.cookie_secure,
+        samesite="lax",
+        max_age=settings.refresh_token_expire_days * 86400,
+        path="/auth",
+    )
+
+
+@router.post("/register", status_code=status.HTTP_201_CREATED)
+async def register(
+    body: RegisterIn,
+    request: Request,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    email_sender: Annotated[EmailSender, Depends(get_email_sender)],
+) -> dict:
+    client_ip = request.client.host if request.client else "unknown"
+    rate_limiter.check(f"register:{client_ip}")
+    user = await register_user(db, body, email_sender)
+    return {"id": user.id, "email": user.email, "verified": False}
+
+
+@router.post("/verify")
+async def verify(
+    body: VerifyIn,
+    request: Request,
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> dict:
+    client_ip = request.client.host if request.client else "unknown"
+    rate_limiter.check(f"verify:{client_ip}")
+    user = await verify_email_code(db, body.email, body.code)
+    return {"verified": True, "user_id": user.id}
+
+
+@router.post("/resend", status_code=status.HTTP_202_ACCEPTED)
+async def resend(
+    body: ResendIn,
+    request: Request,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    email_sender: Annotated[EmailSender, Depends(get_email_sender)],
+) -> dict:
+    client_ip = request.client.host if request.client else "unknown"
+    rate_limiter.check(f"resend:{client_ip}")
+    await resend_verification(db, body.email, email_sender)
+    return {"sent": True}
+
+
+@router.post("/login", response_model=TokenOut)
+async def login(
+    body: LoginIn,
+    request: Request,
+    response: Response,
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> TokenOut:
+    client_ip = request.client.host if request.client else "unknown"
+    rate_limiter.check(f"login:{client_ip}:{body.email.strip().lower()}")
+    user = await authenticate_user(db, body.email, body.password)
+    access_token, raw_refresh = await issue_tokens(db, user)
+    _set_refresh_cookie(response, raw_refresh)
+    return TokenOut(access_token=access_token)
+
+
+@router.post("/refresh", response_model=TokenOut)
+async def refresh(
+    response: Response,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    commutepool_refresh: Annotated[str | None, Cookie()] = None,
+) -> TokenOut:
+    if not commutepool_refresh:
+        from fastapi import HTTPException
+
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED, detail="Missing refresh cookie"
+        )
+    access_token, new_refresh = await rotate_refresh_token(db, commutepool_refresh)
+    _set_refresh_cookie(response, new_refresh)
+    return TokenOut(access_token=access_token)
+
+
+@router.post("/logout")
+async def logout(
+    response: Response,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    commutepool_refresh: Annotated[str | None, Cookie()] = None,
+) -> dict:
+    await revoke_refresh_token(db, commutepool_refresh)
+    response.delete_cookie(key=REFRESH_COOKIE_NAME, path="/auth")
+    return {"logged_out": True}
