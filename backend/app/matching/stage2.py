@@ -133,6 +133,7 @@ async def _evaluate_one(
     item = MatchItemOut(
         commute_id=c.id,
         driver=UserPublicOut.from_user(cand.driver),
+        category=c.category or "general",
         depart_local_time=c.depart_local_time,
         days_mask=c.days_mask,
         seats_left_min=cand.min_seats_left,

@@ -55,15 +55,19 @@ async def test_register_domain_check_and_unverified_blocked(
 ) -> None:
     client, mail, _ = client_and_mail
 
-    # Unknown domain rejected
-    bad = await client.post(
+    # Any personal email (e.g. @gmail.com) is allowed and sends 6-digit verification code
+    open_reg = await client.post(
         "/auth/register",
-        json={"name": "Meera", "email": "meera@gmail.com", "password": "strongpassword1"},
+        json={
+            "name": "Asha",
+            "email": "asha.personal@gmail.com",
+            "password": "strongpassword1",
+        },
     )
-    assert bad.status_code == 400
-    assert "not part of any community" in bad.json()["detail"]["message"]
+    assert open_reg.status_code == 201
+    assert len(mail.sent) == 1
 
-    # Allowed domain succeeds and sends 6-digit code
+    # Domain-matched email also succeeds and sends 6-digit code
     ok = await client.post(
         "/auth/register",
         json={
@@ -73,8 +77,8 @@ async def test_register_domain_check_and_unverified_blocked(
         },
     )
     assert ok.status_code == 201
-    assert len(mail.sent) == 1
-    code = mail.sent[0].code
+    assert len(mail.sent) == 2
+    code = mail.sent[1].code
     assert code is not None and len(code) == 6
 
     # Login before verification gives token, but /me is blocked (403)

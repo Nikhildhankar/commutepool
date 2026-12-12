@@ -10,8 +10,10 @@ vi.hoisted(() => {
   }
 });
 import { MatchListSchema } from './api/schemas.js';
+import BrandLogo from './components/BrandLogo.jsx';
 import MatchCard from './components/MatchCard.jsx';
-import { ConfirmDialog } from './components/UiPrimitives.jsx';
+import PlacePicker from './components/PlacePicker.jsx';
+import { ConfirmDialog, RouteCategorySelector } from './components/UiPrimitives.jsx';
 import { AuthProvider } from './context/AuthContext.jsx';
 import { LoginPage } from './pages/AuthPages.jsx';
 import { MatchDetailPage } from './pages/MatchesFlowPages.jsx';
@@ -147,5 +149,23 @@ describe('CommutePool UI & Schemas', () => {
 
     expect(await screen.findByText('Karan V.')).toBeInTheDocument();
     expect(await screen.findByText(/2026-12-15/)).toBeInTheDocument();
+  });
+
+  it('renders BrandLogo, RouteCategorySelector, and custom PlacePicker', () => {
+    render(
+      <div>
+        <BrandLogo />
+        <RouteCategorySelector value="college" onChange={() => {}} />
+        <PlacePicker
+          label="Pickup"
+          value={{ label: 'Custom Spot', lat: 21.25, lng: 81.63 }}
+          onChange={() => {}}
+        />
+      </div>
+    );
+    expect(screen.getByText('College')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('Office')).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByPlaceholderText('Search any college, office, or address…')).toBeInTheDocument();
+    expect(screen.getByDisplayValue('Custom Spot')).toBeInTheDocument();
   });
 });

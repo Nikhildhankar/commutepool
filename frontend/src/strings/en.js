@@ -1,7 +1,7 @@
 /** Centralized user-facing strings (MVP English; structured for future localization). */
 export const strings = {
   appName: 'CommutePool',
-  tagline: 'Verified campus & office recurring carpooling',
+  tagline: 'Recurring route-based carpooling for college, office & daily trips',
   costDisclaimer: 'Pay directly. CommutePool does not handle money.',
   statusReady: 'Foundation ready',
   nav: {
@@ -18,9 +18,9 @@ export const strings = {
   },
   auth: {
     loginTitle: 'Welcome to CommutePool',
-    loginSub: 'Recurring carpooling for your campus or workplace.',
-    email: 'Community email',
-    emailHint: 'Use your campus or company email.',
+    loginSub: 'Recurring carpooling for college, office, and daily routes.',
+    email: 'Email address',
+    emailHint: 'Use any personal, college, or work email address.',
     password: 'Password',
     confirmPassword: 'Confirm password',
     name: 'Full name',

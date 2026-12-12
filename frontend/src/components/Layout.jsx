@@ -3,6 +3,7 @@ import { NavLink, Outlet } from 'react-router';
 import { useAuth } from '../context/AuthContext.jsx';
 import { strings } from '../strings/en.js';
 import { cn } from '../utils/format.js';
+import BrandLogo from './BrandLogo.jsx';
 
 export default function Layout() {
   const { mode, setMode } = useAuth();
@@ -21,8 +22,8 @@ export default function Layout() {
       {/* Desktop left menu */}
       <aside className="hidden md:flex md:w-60 md:flex-col md:border-r md:border-slate-200 md:bg-white md:p-4 shrink-0">
         <div className="mb-6">
-          <h1 className="text-lg font-bold tracking-tight text-slate-900">{strings.appName}</h1>
-          <p className="text-xs text-slate-500">{strings.tagline}</p>
+          <BrandLogo />
+          <p className="text-xs text-slate-500 mt-1">{strings.tagline}</p>
         </div>
 
         <nav className="space-y-1 flex-1">
@@ -50,7 +51,9 @@ export default function Layout() {
       {/* Main area */}
       <div className="flex-1 flex flex-col min-w-0 pb-16 md:pb-0">
         <header className="sticky top-0 z-20 bg-white/95 backdrop-blur border-b border-slate-200 px-4 py-3 flex items-center justify-between">
-          <span className="font-bold text-slate-900 md:hidden">{strings.appName}</span>
+          <div className="md:hidden">
+            <BrandLogo />
+          </div>
           <div className="ml-auto inline-flex rounded-xl bg-slate-100 p-1" role="group" aria-label="Account mode">
             {(['rider', 'driver']).map((m) => (
               <button

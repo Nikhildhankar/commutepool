@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { apiFetch } from '../api/client.js';
+import BrandLogo from '../components/BrandLogo.jsx';
 import { ErrorBanner, InlineError } from '../components/UiPrimitives.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { strings } from '../strings/en.js';
@@ -31,6 +32,9 @@ export function LoginPage() {
   return (
     <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
       <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-sm border border-slate-200">
+        <div className="mb-3">
+          <BrandLogo />
+        </div>
         <h1 className="text-xl font-bold text-slate-900">{strings.auth.loginTitle}</h1>
         <p className="mt-1 text-sm text-slate-600">{strings.auth.loginSub}</p>
 
@@ -151,6 +155,9 @@ export function RegisterPage() {
   return (
     <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
       <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-sm border border-slate-200">
+        <div className="mb-3">
+          <BrandLogo />
+        </div>
         {step === 'register' ? (
           <>
             <h1 className="text-xl font-bold text-slate-900">{strings.auth.createAccount}</h1>

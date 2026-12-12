@@ -114,6 +114,7 @@ async def filter_stage1_candidates(
     today: date,
     door_radius_m: int = 1500,
     day_filter: int | None = None,
+    category_filter: str | None = None,
     limit: int = 10,
 ) -> list[Stage1Candidate]:
     """Run Stage 1 candidate filter and return up to `limit` candidates sorted by cheap score."""
@@ -139,6 +140,9 @@ async def filter_stage1_candidates(
         stmt = stmt.where(DriverCommute.id.in_(pg_ids))
     if request.non_smoking_only:
         stmt = stmt.where(DriverCommute.smoking_ok.is_(False))
+    effective_category = category_filter if category_filter is not None else request.category
+    if effective_category in ("college", "office"):
+        stmt = stmt.where(DriverCommute.category.in_([effective_category, "general"]))
 
     commutes = (await db.scalars(stmt)).all()
     if not commutes:

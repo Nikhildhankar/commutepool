@@ -7,6 +7,7 @@ import {
   DateRangeInput,
   DayChips,
   ErrorBanner,
+  RouteCategorySelector,
   SeatStepper,
   TimeWindowInput,
 } from '../components/UiPrimitives.jsx';
@@ -31,6 +32,7 @@ export default function PostCommutePage() {
   const [seats, setSeats] = useState(() => Math.min(2, maxSeats));
   const [maxDetourMin, setMaxDetourMin] = useState(10);
   const [smokingOk, setSmokingOk] = useState(false);
+  const [category, setCategory] = useState('general');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -57,6 +59,7 @@ export default function PostCommutePage() {
           start_date: startDate,
           end_date: endDate || null,
           smoking_ok: smokingOk,
+          category,
         },
       });
       navigate('/');
@@ -84,6 +87,10 @@ export default function PostCommutePage() {
       <ErrorBanner message={error} />
 
       <form onSubmit={onSubmit} className="space-y-4">
+        <div>
+          <span className="block text-xs font-medium text-slate-700 mb-1.5">Route type</span>
+          <RouteCategorySelector value={category} onChange={setCategory} />
+        </div>
         <PlacePicker label="From" value={from} onChange={setFrom} />
         <PlacePicker label="To" value={to} onChange={setTo} />
         <TimeWindowInput

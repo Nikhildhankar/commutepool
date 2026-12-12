@@ -153,6 +153,7 @@ async def create_commute(
         start_date=data.start_date,
         end_date=data.end_date,
         smoking_ok=data.smoking_ok,
+        category=data.category,
         route_coords=[[lat, lng] for lat, lng in route_res.geometry],
         route_duration_s=route_res.duration_s,
         route_distance_m=route_res.distance_m,
@@ -235,6 +236,7 @@ async def update_commute(
         "max_detour_min",
         "active",
         "smoking_ok",
+        "category",
     ):
         val = getattr(data, field)
         if val is not None:
@@ -373,6 +375,7 @@ async def create_request(db: AsyncSession, user: User, data: RequestCreateIn) ->
         end_date=data.end_date,
         notify_on_match=data.notify_on_match,
         non_smoking_only=data.non_smoking_only,
+        category=data.category,
     )
     db.add(req)
     await db.flush()
@@ -410,6 +413,7 @@ async def update_request(
         "notify_on_match",
         "non_smoking_only",
         "active",
+        "category",
     ):
         val = getattr(data, field)
         if val is not None:

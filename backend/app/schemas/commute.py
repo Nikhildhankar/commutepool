@@ -1,4 +1,5 @@
 from datetime import date, time, timedelta
+from typing import Literal
 from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -6,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from app.core.config import settings
 from app.geo import haversine_m
 
+RouteCategory = Literal["college", "office", "general"]
 ALLOWED_WINDOWS = {5, 10, 15, 20, 30}
 ALLOWED_DETOURS = {0, 5, 10, 15, 20, 25, 30}
 ALLOWED_WALKS = set(range(200, 1501, 100))
@@ -50,6 +52,7 @@ class CommuteCreateIn(BaseModel):
     start_date: date
     end_date: date | None = None
     smoking_ok: bool = False
+    category: RouteCategory = "general"
 
     @field_validator("window_min")
     @classmethod
@@ -89,6 +92,7 @@ class CommutePatchIn(BaseModel):
     max_detour_min: int | None = None
     active: bool | None = None
     smoking_ok: bool | None = None
+    category: RouteCategory | None = None
 
     @field_validator("window_min")
     @classmethod
@@ -133,6 +137,7 @@ class CommuteOut(BaseModel):
     start_date: date
     end_date: date | None
     smoking_ok: bool
+    category: str
     route_duration_s: float
     route_distance_m: float
     active: bool
@@ -153,6 +158,7 @@ class RequestCreateIn(BaseModel):
     end_date: date | None = None
     notify_on_match: bool = True
     non_smoking_only: bool = True
+    category: RouteCategory = "general"
 
     @field_validator("window_min")
     @classmethod
@@ -190,6 +196,7 @@ class RequestPatchIn(BaseModel):
     notify_on_match: bool | None = None
     non_smoking_only: bool | None = None
     active: bool | None = None
+    category: RouteCategory | None = None
 
     @field_validator("window_min")
     @classmethod
@@ -226,4 +233,5 @@ class RequestOut(BaseModel):
     end_date: date | None
     notify_on_match: bool
     non_smoking_only: bool
+    category: str
     active: bool

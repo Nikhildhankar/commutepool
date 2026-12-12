@@ -9,12 +9,17 @@ export default function MatchCard({ match, onDetails, onRequest }) {
     <article className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs hover:border-emerald-300 transition-colors">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1.5 flex-wrap">
             <h3 className="text-sm font-semibold text-slate-900">{match.driver.display_name}</h3>
             <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-800">
               <BadgeCheck className="w-3 h-3" />
               Verified
             </span>
+            {match.category && (
+              <span className="inline-flex items-center rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700 capitalize">
+                {match.category}
+              </span>
+            )}
           </div>
           {vehicle && (
             <p className="mt-0.5 flex items-center gap-1 text-xs text-slate-500">

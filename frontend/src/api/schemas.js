@@ -50,6 +50,7 @@ export const CommuteSchema = z.object({
   start_date: z.string(),
   end_date: z.string().nullable(),
   smoking_ok: z.boolean(),
+  category: z.string().default('general'),
   route_duration_s: z.number(),
   route_distance_m: z.number(),
   active: z.boolean(),
@@ -73,12 +74,14 @@ export const RequestSchema = z.object({
   end_date: z.string().nullable(),
   notify_on_match: z.boolean(),
   non_smoking_only: z.boolean(),
+  category: z.string().default('general'),
   active: z.boolean(),
 });
 
 export const MatchItemSchema = z.object({
   commute_id: z.number(),
   driver: UserPublicSchema,
+  category: z.string().default('general'),
   depart_local_time: z.string(),
   days_mask: z.number(),
   seats_left_min: z.number(),

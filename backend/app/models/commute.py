@@ -51,6 +51,7 @@ class DriverCommute(Base):
     start_date: Mapped[date] = mapped_column(Date, nullable=False)
     end_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     smoking_ok: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    category: Mapped[str] = mapped_column(String(24), nullable=False, default="general")
     route_coords: Mapped[list] = mapped_column(JSON, nullable=False)
     route_duration_s: Mapped[float] = mapped_column(Float, nullable=False)
     route_distance_m: Mapped[float] = mapped_column(Float, nullable=False)
@@ -107,6 +108,7 @@ class RiderRequest(Base):
     end_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     notify_on_match: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     non_smoking_only: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    category: Mapped[str] = mapped_column(String(24), nullable=False, default="general")
     active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_utcnow

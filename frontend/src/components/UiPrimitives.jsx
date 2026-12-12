@@ -33,6 +33,39 @@ export function DayChips({ mask, onChange }) {
   );
 }
 
+const ROUTE_CATEGORIES = [
+  { value: 'college', label: 'College' },
+  { value: 'office', label: 'Office' },
+  { value: 'general', label: 'General' },
+];
+
+/** Route category selector (College / Office / General) */
+export function RouteCategorySelector({ value, onChange }) {
+  return (
+    <div className="flex flex-wrap gap-2" role="group" aria-label="Route type">
+      {ROUTE_CATEGORIES.map((cat) => {
+        const active = value === cat.value;
+        return (
+          <button
+            key={cat.value}
+            type="button"
+            aria-pressed={active}
+            onClick={() => onChange(cat.value)}
+            className={cn(
+              'px-3.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer',
+              active
+                ? 'bg-emerald-700 text-white border-emerald-700'
+                : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+            )}
+          >
+            {cat.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 /** C3: TimeWindowInput */
 export function TimeWindowInput({ time, windowMin, onTimeChange, onWindowChange, label }) {
   const timeId = useId();

@@ -1,4 +1,6 @@
-import { useId } from 'react';
+import maplibregl from 'maplibre-gl';
+import { MapPin, Search } from 'lucide-react';
+import { useEffect, useId, useRef, useState } from 'react';
 
 const PILOT_LANDMARKS = [
   { label: 'NIT Raipur', lat: 21.2497, lng: 81.605 },
@@ -10,38 +12,179 @@ const PILOT_LANDMARKS = [
   { label: 'Durg Junction', lat: 21.1904, lng: 81.2849 },
 ];
 
-/** C1: PlacePicker with Raipur/Bhilai corridor presets + accessible coordinate inputs. */
+/**
+ * C1: Flexible PlacePicker supporting:
+ * - Live OpenStreetMap Nominatim address search
+ * - Interactive MapLibre click-to-pin
+ * - Quick landmarks & manual custom label/coordinates
+ */
 export default function PlacePicker({ label, value, onChange }) {
   const selectId = useId();
+  const searchId = useId();
+  const mapRef = useRef(null);
+  const [query, setQuery] = useState('');
+  const [results, setResults] = useState([]);
+  const [searching, setSearching] = useState(false);
+  const [showMap, setShowMap] = useState(false);
 
   const handlePreset = (e) => {
     const found = PILOT_LANDMARKS.find((p) => p.label === e.target.value);
     if (found) onChange(found);
   };
 
+  const searchAddress = async () => {
+    const q = query.trim();
+    if (!q) return;
+    setSearching(true);
+    try {
+      const res = await fetch(
+        `https://nominatim.openstreetmap.org/search?format=json&limit=5&q=${encodeURIComponent(q)}`
+      );
+      if (res.ok) {
+        const data = await res.json();
+        setResults(
+          data.map((item) => ({
+            label: item.display_name.split(',').slice(0, 2).join(',').trim(),
+            lat: Number(Number(item.lat).toFixed(5)),
+            lng: Number(Number(item.lon).toFixed(5)),
+          }))
+        );
+      }
+    } catch {
+      setResults([]);
+    } finally {
+      setSearching(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!showMap || !mapRef.current) return undefined;
+    let map;
+    let marker;
+    try {
+      map = new maplibregl.Map({
+        container: mapRef.current,
+        style: 'https://tiles.openfreemap.org/styles/liberty',
+        center: [value.lng || 81.48, value.lat || 21.22],
+        zoom: 12,
+      });
+      marker = new maplibregl.Marker({ color: '#047857' })
+        .setLngLat([value.lng || 81.48, value.lat || 21.22])
+        .addTo(map);
+
+      map.on('click', (e) => {
+        const lat = Number(e.lngLat.lat.toFixed(5));
+        const lng = Number(e.lngLat.lng.toFixed(5));
+        marker.setLngLat([lng, lat]);
+        onChange({
+          label: value.label && !PILOT_LANDMARKS.some((p) => p.label === value.label)
+            ? value.label
+            : `Pinned (${lat.toFixed(3)}, ${lng.toFixed(3)})`,
+          lat,
+          lng,
+        });
+      });
+    } catch {
+      // Headless / no-WebGL fallback
+    }
+    return () => {
+      if (map) map.remove();
+    };
+  }, [showMap, value.lat, value.lng, value.label, onChange]);
+
   return (
-    <div className="space-y-1.5">
-      <label htmlFor={selectId} className="block text-xs font-medium text-slate-700">
-        {label}
-      </label>
+    <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+      <div className="flex items-center justify-between gap-2">
+        <label htmlFor={searchId} className="block text-xs font-semibold text-slate-800">
+          {label}
+        </label>
+        <button
+          type="button"
+          onClick={() => setShowMap((v) => !v)}
+          className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 hover:underline cursor-pointer"
+        >
+          <MapPin className="w-3.5 h-3.5" />
+          {showMap ? 'Hide map' : 'Pick on map'}
+        </button>
+      </div>
+
+      {/* Live address / place search */}
+      <div className="flex gap-1.5">
+        <input
+          id={searchId}
+          type="text"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              searchAddress();
+            }
+          }}
+          placeholder="Search any college, office, or address…"
+          className="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-600"
+        />
+        <button
+          type="button"
+          onClick={searchAddress}
+          disabled={searching}
+          aria-label={`Search ${label}`}
+          className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800 cursor-pointer"
+        >
+          <Search className="w-3.5 h-3.5" />
+          {searching ? '…' : 'Search'}
+        </button>
+      </div>
+
+      {results.length > 0 && (
+        <ul className="rounded-lg border border-slate-200 bg-white divide-y divide-slate-100 max-h-36 overflow-y-auto">
+          {results.map((r, i) => (
+            <li key={`${r.lat}-${r.lng}-${i}`}>
+              <button
+                type="button"
+                onClick={() => {
+                  onChange(r);
+                  setResults([]);
+                  setQuery('');
+                }}
+                className="w-full text-left px-3 py-2 text-xs text-slate-700 hover:bg-emerald-50 cursor-pointer"
+              >
+                {r.label}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {showMap && (
+        <div
+          ref={mapRef}
+          className="h-44 w-full rounded-lg border border-slate-300 overflow-hidden"
+          aria-label={`Map picker for ${label}`}
+        />
+      )}
+
+      {/* Quick presets + custom name/coordinates */}
       <select
         id={selectId}
+        aria-label={`${label} quick landmarks`}
         onChange={handlePreset}
         value={PILOT_LANDMARKS.some((p) => p.label === value.label) ? value.label : ''}
-        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+        className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
       >
-        <option value="">Choose a Raipur / Bhilai landmark…</option>
+        <option value="">Or pick a quick landmark…</option>
         {PILOT_LANDMARKS.map((p) => (
           <option key={p.label} value={p.label}>
             {p.label}
           </option>
         ))}
       </select>
+
       <div className="grid grid-cols-3 gap-2">
         <input
           type="text"
           aria-label={`${label} name`}
-          placeholder="Label"
+          placeholder="Custom place name"
           value={value.label}
           onChange={(e) => onChange({ ...value, label: e.target.value })}
           className="col-span-1 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs bg-white"

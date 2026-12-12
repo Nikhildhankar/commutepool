@@ -22,6 +22,7 @@ from app.core.security import (
     verify_password,
 )
 from app.models.auth import (
+    Community,
     CommunityDomain,
     EmailVerification,
     RefreshToken,
@@ -44,17 +45,18 @@ async def register_user(
     data: RegisterIn,
     email_sender: EmailSender,
 ) -> User:
-    """Register a user if their email domain belongs to an active community."""
+    """Register a user with any valid email, matching domain community or default open pool."""
     domain = data.email.split("@", 1)[1].lower()
     dom_row = await db.scalar(select(CommunityDomain).where(CommunityDomain.domain == domain))
-    if dom_row is None:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail={
-                "code": "invalid_domain",
-                "message": "This email domain is not part of any community",
-            },
-        )
+    if dom_row is not None:
+        community_id = dom_row.community_id
+    else:
+        open_comm = await db.scalar(select(Community).where(Community.name == "CommutePool Open"))
+        if open_comm is None:
+            open_comm = Community(name="CommutePool Open", timezone=settings.tz)
+            db.add(open_comm)
+            await db.flush()
+        community_id = open_comm.id
 
     existing = await db.scalar(select(User).where(User.email == data.email))
     if existing is not None:
@@ -67,7 +69,7 @@ async def register_user(
         )
 
     user = User(
-        community_id=dom_row.community_id,
+        community_id=community_id,
         email=data.email,
         password_hash=hash_password(data.password),
         name=data.name.strip(),

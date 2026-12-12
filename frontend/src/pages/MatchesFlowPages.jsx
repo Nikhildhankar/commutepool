@@ -13,6 +13,7 @@ import {
   DayChips,
   EmptyState,
   ErrorBanner,
+  RouteCategorySelector,
   TimeWindowInput,
 } from '../components/UiPrimitives.jsx';
 import { strings } from '../strings/en.js';
@@ -34,6 +35,7 @@ export function PostRequestPage() {
   const [maxWalkM, setMaxWalkM] = useState(800);
   const [notifyOnMatch, setNotifyOnMatch] = useState(true);
   const [nonSmokingOnly, setNonSmokingOnly] = useState(true);
+  const [category, setCategory] = useState('general');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -60,6 +62,7 @@ export function PostRequestPage() {
           end_date: endDate || null,
           notify_on_match: notifyOnMatch,
           non_smoking_only: nonSmokingOnly,
+          category,
         },
       });
       navigate(`/requests/${created.id}/matches`);
@@ -75,6 +78,10 @@ export function PostRequestPage() {
       <h1 className="text-lg font-bold text-slate-900">Find a ride</h1>
       <ErrorBanner message={error} />
       <form onSubmit={onSubmit} className="space-y-4">
+        <div>
+          <span className="block text-xs font-medium text-slate-700 mb-1.5">Route type</span>
+          <RouteCategorySelector value={category} onChange={setCategory} />
+        </div>
         <PlacePicker label="Pickup" value={pickup} onChange={setPickup} />
         <PlacePicker label="Drop-off" value={dropoff} onChange={setDropoff} />
         <TimeWindowInput
@@ -147,13 +154,15 @@ export function MatchesPage() {
   const navigate = useNavigate();
   const [sort, setSort] = useState('best');
   const [day, setDay] = useState('');
+  const [category, setCategory] = useState('');
   const [selected, setSelected] = useState(null);
 
   const matchesQ = useQuery({
-    queryKey: ['matches', requestId, sort, day],
+    queryKey: ['matches', requestId, sort, day, category],
     queryFn: () => {
       const qs = new URLSearchParams({ sort });
       if (day !== '') qs.set('day', day);
+      if (category !== '') qs.set('category', category);
       return apiFetch(`/requests/${requestId}/matches?${qs.toString()}`, {
         schema: MatchListSchema,
       });
@@ -191,6 +200,17 @@ export function MatchesPage() {
             <option value="best">{strings.matches.sortBest}</option>
             <option value="earliest">{strings.matches.sortEarliest}</option>
             <option value="least_walk">{strings.matches.sortLeastWalk}</option>
+          </select>
+          <select
+            aria-label="Filter by route type"
+            value={category}
+            onChange={(e) => setCategory(e.target.value)}
+            className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+          >
+            <option value="">All routes</option>
+            <option value="college">College</option>
+            <option value="office">Office</option>
+            <option value="general">General</option>
           </select>
           <select
             aria-label="Filter by day"

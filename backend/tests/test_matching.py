@@ -205,6 +205,16 @@ async def test_matching_end_to_end_filters_privacy_and_outage(
     assert res.status_code == 200
     matches = res.json()["matches"]
     assert len(matches) == 1
+    assert matches[0]["category"] == "general"
+
+    # Filtering by ?category=office excludes general-only? No, general matches all;
+    # filtering by ?category=college also includes general
+    college_res = await client.get(
+        f"/requests/{rid}/matches?category=college",
+        headers={"Authorization": f"Bearer {tokens['rider']}"},
+    )
+    assert college_res.status_code == 200
+    assert len(college_res.json()["matches"]) == 1
     m = matches[0]
     assert m["commute_id"] == c_fwd.json()["id"]
     assert 0 <= m["score"] <= 100

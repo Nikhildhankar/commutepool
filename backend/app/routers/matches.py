@@ -24,6 +24,7 @@ async def get_matches(
     routing: Annotated[RoutingProvider, Depends(get_routing_provider)],
     sort: Literal["best", "earliest", "least_walk"] = "best",
     day: int | None = Query(default=None, ge=0, le=6),
+    category: Literal["college", "office", "general"] | None = None,
 ) -> MatchListOut:
     req = await get_owned_request(db, request_id, user)
     candidates = await filter_stage1_candidates(
@@ -32,6 +33,7 @@ async def get_matches(
         today=today_local(),
         door_radius_m=settings.door_radius_m,
         day_filter=day,
+        category_filter=category,
         limit=10,
     )
     try:

@@ -28,6 +28,7 @@ class MatchOptionDetailOut(BaseModel):
 class MatchItemOut(BaseModel):
     commute_id: int
     driver: UserPublicOut
+    category: str = "general"
     depart_local_time: time
     days_mask: int
     seats_left_min: int

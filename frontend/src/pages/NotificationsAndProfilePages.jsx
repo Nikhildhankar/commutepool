@@ -156,7 +156,7 @@ export function ProfilePage() {
           <h1 className="text-lg font-bold text-slate-900">{strings.profile.title}</h1>
           {domain && (
             <span className="inline-block mt-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-800">
-              Verified: @{domain}
+              Email verified
             </span>
           )}
         </div>
