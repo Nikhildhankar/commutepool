@@ -313,13 +313,13 @@ async def get_current_user(
 async def get_current_verified_user(
     user: Annotated[User, Depends(get_current_user)],
 ) -> User:
-    """Enforce F-02: unverified users cannot post, search, request, or access /me."""
-    if user.verified_at is None:
+    """Enforce F-02 when require_email_verification is enabled."""
+    if settings.require_email_verification and user.verified_at is None:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail={
                 "code": "email_not_verified",
-                "message": "Please verify your community email before continuing.",
+                "message": "Please verify your email before continuing.",
             },
         )
     return user

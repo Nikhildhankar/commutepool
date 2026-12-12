@@ -15,14 +15,9 @@ export function AuthProvider({ children }) {
   }, []);
 
   const refreshMe = useCallback(async () => {
-    try {
-      const me = await apiFetch('/me', { schema: UserMeSchema });
-      setUser(me);
-      return me;
-    } catch {
-      setUser(null);
-      return null;
-    }
+    const me = await apiFetch('/me', { schema: UserMeSchema });
+    setUser(me);
+    return me;
   }, []);
 
   useEffect(() => {
@@ -31,7 +26,9 @@ export function AuthProvider({ children }) {
       try {
         const token = await singleFlightRefresh();
         if (token && active) {
-          await refreshMe();
+          await refreshMe().catch(() => {
+            if (active) setUser(null);
+          });
         }
       } finally {
         if (active) setLoading(false);
