@@ -141,7 +141,8 @@ async def healthz(db: Annotated[AsyncSession, Depends(get_db)]) -> JSONResponse:
     try:
         await db.execute(text("SELECT 1"))
         return JSONResponse(status_code=200, content={"status": "ok", "db": "ok"})
-    except Exception:
+    except Exception as exc:
+        logger.warning("healthz DB check failed: %s", exc)
         return JSONResponse(status_code=503, content={"status": "error", "db": "error"})
 
 

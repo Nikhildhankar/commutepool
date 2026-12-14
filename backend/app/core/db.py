@@ -10,7 +10,15 @@ class Base(DeclarativeBase):
     """SQLAlchemy declarative base for all ORM models."""
 
 
-engine = create_async_engine(settings.database_url, pool_pre_ping=True)
+_db_url = settings.database_url
+_connect_args: dict = {}
+if _db_url.startswith("postgresql+asyncpg://"):
+    _db_url = _db_url.replace("sslmode=require", "ssl=require").replace(
+        "&channel_binding=require", ""
+    )
+    _connect_args = {"statement_cache_size": 0}
+
+engine = create_async_engine(_db_url, pool_pre_ping=True, connect_args=_connect_args)
 async_session_factory = async_sessionmaker(engine, expire_on_commit=False, class_=AsyncSession)
 
 
