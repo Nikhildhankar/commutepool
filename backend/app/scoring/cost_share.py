@@ -1,5 +1,42 @@
 from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
+from typing import Literal
+
+VehicleType = Literal["motorcycle", "car", "suv", "ev_2w", "ev_4w"]
+
+# (suggested_rider_paise_per_km, max_legal_cap_paise_per_km)
+_VEHICLE_RATES: dict[str, tuple[int, int]] = {
+    "car": (350, 550),
+    "suv": (450, 650),
+    "ev_2w": (100, 180),
+    "ev_4w": (200, 350),
+}
+
+
+def suggested_and_max_rate_paise(
+    vehicle_type: str = "car",
+    engine_cc: int | None = None,
+) -> tuple[int, int]:
+    """Return (suggested_rider_paise_per_km, max_cap_paise_per_km) by vehicle type & CC."""
+    if vehicle_type == "motorcycle":
+        cc = engine_cc or 125
+        if cc <= 125:
+            return (150, 250)
+        if cc <= 250:
+            return (200, 300)
+        return (300, 400)
+    return _VEHICLE_RATES.get(vehicle_type, (350, 550))
+
+
+def compute_rider_share_from_rate_paise(
+    shared_distance_m: float,
+    rider_rate_paise_per_km: int,
+) -> int:
+    """Compute integer paise rider share from shared distance (m) and rider paise/km rate."""
+    if shared_distance_m <= 0 or rider_rate_paise_per_km <= 0:
+        return 0
+    dec = (Decimal(str(shared_distance_m)) / Decimal("1000")) * Decimal(rider_rate_paise_per_km)
+    return int(dec.quantize(Decimal("1"), rounding=ROUND_HALF_UP))
 
 
 @dataclass(frozen=True, slots=True)

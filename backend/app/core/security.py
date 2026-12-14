@@ -1,4 +1,5 @@
 import hashlib
+import re
 import secrets
 from datetime import UTC, datetime, timedelta
 
@@ -7,8 +8,24 @@ import jwt
 
 from app.core.config import settings
 
-# Pre-computed dummy hash for constant-time check when email does not exist
+# Pre-computed dummy hash for constant-time check when user does not exist
 _DUMMY_HASH = bcrypt.hashpw(b"commutepool-dummy-password", bcrypt.gensalt())
+_E164_RE = re.compile(r"^\+[1-9]\d{7,14}$")
+_IN_10_RE = re.compile(r"^[6-9]\d{9}$")
+
+
+def normalize_phone(raw: str) -> str:
+    """Normalize an Indian mobile number or E.164 phone number to E.164 format."""
+    cleaned = re.sub(r"[\s\-()]+", "", (raw or "").strip())
+    if cleaned.startswith("0") and len(cleaned) == 11 and _IN_10_RE.match(cleaned[1:]):
+        return f"+91{cleaned[1:]}"
+    if _IN_10_RE.match(cleaned):
+        return f"+91{cleaned}"
+    if cleaned.startswith("91") and len(cleaned) == 12 and _IN_10_RE.match(cleaned[2:]):
+        return f"+{cleaned}"
+    if _E164_RE.match(cleaned):
+        return cleaned
+    raise ValueError("Enter a valid 10-digit mobile number or E.164 phone number")
 
 
 def validate_password_bytes(password: str) -> bytes:

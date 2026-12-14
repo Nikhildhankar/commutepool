@@ -52,6 +52,8 @@ class DriverCommute(Base):
     end_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     smoking_ok: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     category: Mapped[str] = mapped_column(String(24), nullable=False, default="general")
+    custom_rate_paise_per_km: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    vehicle_options: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
     route_coords: Mapped[list] = mapped_column(JSON, nullable=False)
     route_duration_s: Mapped[float] = mapped_column(Float, nullable=False)
     route_distance_m: Mapped[float] = mapped_column(Float, nullable=False)

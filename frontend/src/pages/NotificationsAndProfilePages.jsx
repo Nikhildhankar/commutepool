@@ -1,12 +1,22 @@
+
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bell } from 'lucide-react';
 import { useId, useState } from 'react';
+import { Link } from 'react-router';
 import { z } from 'zod';
 import { apiFetch } from '../api/client.js';
 import { BlockSchema, NotificationSchema } from '../api/schemas.js';
 import { ConfirmDialog, EmptyState, ErrorBanner } from '../components/UiPrimitives.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { strings } from '../strings/en.js';
+import { formatTimestampShort } from '../utils/format.js';
+import {
+  MOTORCYCLE_CC_TIERS,
+  VEHICLE_TYPE_OPTIONS,
+  formatRatePerKm,
+  getSuggestedAndMaxRatePaise,
+  isTwoWheeler,
+} from '../utils/vehiclePricing.js';
 
 /** S11: Notifications */
 export function NotificationsPage() {
@@ -26,12 +36,12 @@ export function NotificationsPage() {
   return (
     <div className="max-w-xl mx-auto space-y-4">
       <div className="flex items-center justify-between">
-        <h1 className="text-lg font-bold text-slate-900">{strings.notifications.title}</h1>
+        <h1 className="text-2xl font-extrabold text-[#0f172a]">{strings.notifications.title}</h1>
         {items.length > 0 && (
           <button
             type="button"
             onClick={() => markAll.mutate()}
-            className="text-xs font-semibold text-emerald-700 hover:underline cursor-pointer"
+            className="text-xs font-bold text-[#047857] hover:underline cursor-pointer"
           >
             {strings.notifications.markAllRead}
           </button>
@@ -51,12 +61,34 @@ export function NotificationsPage() {
           {items.map((n) => (
             <div
               key={n.id}
-              className={`rounded-xl border p-3.5 text-sm ${
-                n.read_at ? 'bg-white border-slate-200' : 'bg-emerald-50/60 border-emerald-200'
+              className={`rounded-2xl border p-4 text-sm ${
+                n.read_at
+                  ? 'bg-white border-[#0f172a]/15'
+                  : 'bg-emerald-50/70 border-[#047857]/35'
               }`}
             >
-              <p className="font-semibold text-slate-900 capitalize">{n.type.replace('_', ' ')}</p>
-              <p className="text-xs text-slate-500 mt-0.5">{n.created_at.slice(0, 16)}</p>
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="font-bold text-[#0f172a] capitalize">{n.type.replace('_', ' ')}</p>
+                  {n.type === 'match_available' && n.payload?.origin_label && (
+                    <p className="text-xs text-[#0f172a] mt-0.5">
+                      {n.payload.origin_label} → {n.payload.dest_label}
+                      {n.payload.depart_local_time ? ` · ${n.payload.depart_local_time}` : ''}
+                    </p>
+                  )}
+                  <p className="text-xs text-[#475569] mt-0.5 tabular-nums">
+                    {formatTimestampShort(n.created_at)}
+                  </p>
+                </div>
+                {n.type === 'match_available' && n.payload?.request_id && n.payload?.commute_id && (
+                  <Link
+                    to={`/requests/${n.payload.request_id}/matches/${n.payload.commute_id}`}
+                    className="text-xs font-bold text-[#047857] hover:underline whitespace-nowrap"
+                  >
+                    View match →
+                  </Link>
+                )}
+              </div>
             </div>
           ))}
         </div>
@@ -67,7 +99,7 @@ export function NotificationsPage() {
 
 /** S12: Profile & Safety */
 export function ProfilePage() {
-  const { user, logout, refreshMe } = useAuth();
+  const { user, mode, logout, refreshMe } = useAuth();
   const qc = useQueryClient();
   const nameId = useId();
   const phoneId = useId();
@@ -84,9 +116,12 @@ export function ProfilePage() {
   const [colour, setColour] = useState(user?.vehicle?.colour || '');
   const [plate, setPlate] = useState(user?.vehicle?.plate || '');
   const [seats, setSeats] = useState(user?.vehicle?.seats || 4);
+  const [vehicleType, setVehicleType] = useState(user?.vehicle?.vehicle_type || 'car');
+  const [engineCc, setEngineCc] = useState(user?.vehicle?.engine_cc || 125);
 
   const [error, setError] = useState('');
   const [savedMsg, setSavedMsg] = useState('');
+  const [showRiderVehicle, setShowRiderVehicle] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   const blocksQ = useQuery({
@@ -115,9 +150,17 @@ export function ProfilePage() {
     setError('');
     setSavedMsg('');
     try {
+      const twoW = isTwoWheeler(vehicleType);
       await apiFetch('/me/vehicle', {
         method: 'PUT',
-        body: { make, colour, plate, seats: Number(seats) },
+        body: {
+          make,
+          colour,
+          plate,
+          seats: twoW ? 2 : Number(seats),
+          vehicle_type: vehicleType,
+          engine_cc: vehicleType === 'motorcycle' ? Number(engineCc) : null,
+        },
       });
       await refreshMe();
       setSavedMsg('Vehicle saved.');
@@ -153,29 +196,39 @@ export function ProfilePage() {
     <div className="max-w-xl mx-auto space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-lg font-bold text-slate-900">{strings.profile.title}</h1>
-          {domain && (
-            <span className="inline-block mt-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-800">
-              Email verified
+          <h1 className="text-2xl font-extrabold text-[#0f172a]">{strings.profile.title}</h1>
+          <div className="flex items-center gap-2 mt-1">
+            {user?.phone_verified_at && (
+              <span className="inline-block rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-bold text-emerald-800">
+                Phone verified
+              </span>
+            )}
+            {domain && (
+              <span className="inline-block rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-bold text-emerald-800">
+                Email verified
+              </span>
+            )}
+            <span className="inline-block rounded-full bg-[#f3efe6] px-2.5 py-0.5 text-xs font-bold text-[#0f172a] capitalize">
+              {mode} mode
             </span>
-          )}
+          </div>
         </div>
         <button
           type="button"
           onClick={logout}
-          className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+          className="rounded-xl border border-[#0f172a]/20 bg-white px-3.5 py-2 text-xs font-bold text-[#0f172a] hover:bg-[#faf6ef] cursor-pointer"
         >
           {strings.auth.logout}
         </button>
       </div>
 
       <ErrorBanner message={error} />
-      {savedMsg && <p className="text-xs font-medium text-emerald-800">{savedMsg}</p>}
+      {savedMsg && <p className="text-xs font-bold text-[#047857]">{savedMsg}</p>}
 
-      <form onSubmit={saveProfile} className="rounded-2xl bg-white p-5 border border-slate-200 space-y-3">
-        <h2 className="text-sm font-semibold text-slate-900">Your details</h2>
+      <form onSubmit={saveProfile} className="card-editorial p-5 space-y-3.5">
+        <h2 className="text-base font-extrabold text-[#0f172a]">Your details</h2>
         <div>
-          <label htmlFor={nameId} className="block text-xs font-medium text-slate-700 mb-1">
+          <label htmlFor={nameId} className="block text-[11px] font-bold uppercase tracking-wide text-[#475569] mb-1">
             Name
           </label>
           <input
@@ -184,11 +237,11 @@ export function ProfilePage() {
             required
             value={name}
             onChange={(e) => setName(e.target.value)}
-            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            className="w-full rounded-xl border border-[#0f172a]/20 px-3.5 py-2 text-sm bg-white"
           />
         </div>
         <div>
-          <label htmlFor={phoneId} className="block text-xs font-medium text-slate-700 mb-1">
+          <label htmlFor={phoneId} className="block text-[11px] font-bold uppercase tracking-wide text-[#475569] mb-1">
             Phone
           </label>
           <input
@@ -196,30 +249,131 @@ export function ProfilePage() {
             type="tel"
             value={phone}
             onChange={(e) => setPhone(e.target.value)}
-            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            className="w-full rounded-xl border border-[#0f172a]/20 px-3.5 py-2 text-sm bg-white"
           />
-          <p className="mt-1 text-xs text-slate-500">{strings.profile.phoneNote}</p>
+          <p className="mt-1 text-xs text-[#475569]">{strings.profile.phoneNote}</p>
         </div>
-        <label className="flex items-center gap-2 text-xs text-slate-700">
+        <label className="flex items-center gap-2 text-xs font-medium text-[#0f172a]">
           <input
             type="checkbox"
             checked={smokingOk}
             onChange={(e) => setSmokingOk(e.target.checked)}
-            className="accent-emerald-700"
+            className="accent-[#047857]"
           />
           Smoking ok
         </label>
         <button
           type="submit"
-          className="rounded-lg bg-emerald-700 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-800 cursor-pointer"
+          className="rounded-xl bg-[#047857] px-4 py-2.5 text-xs font-bold text-white hover:bg-[#065f46] cursor-pointer"
         >
           {strings.profile.saveProfile}
         </button>
       </form>
 
-      <form onSubmit={saveVehicle} className="rounded-2xl bg-white p-5 border border-slate-200 space-y-3">
-        <h2 className="text-sm font-semibold text-slate-900">Vehicle (drivers)</h2>
-        <div className="grid grid-cols-2 gap-3">
+      {mode === 'rider' && !showRiderVehicle ? (
+        <div className="card-editorial p-4 flex items-center justify-between gap-3">
+          <div>
+            <p className="text-sm font-bold text-[#0f172a]">Want to offer seats too?</p>
+            <p className="text-xs text-[#475569]">
+              {user?.vehicle
+                ? `${user.vehicle.colour} ${user.vehicle.make} (${user.vehicle.plate}) saved.`
+                : 'Add a vehicle anytime to switch into Driver mode.'}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowRiderVehicle(true)}
+            className="rounded-xl border border-[#0f172a]/20 bg-white px-3.5 py-2 text-xs font-bold text-[#0f172a] hover:bg-[#faf6ef] cursor-pointer whitespace-nowrap"
+          >
+            {user?.vehicle ? 'Edit vehicle' : 'Add vehicle'}
+          </button>
+        </div>
+      ) : (
+        <form onSubmit={saveVehicle} className="card-editorial p-5 space-y-3.5">
+          <div className="flex items-center justify-between">
+            <h2 className="text-base font-extrabold text-[#0f172a]">
+              {mode === 'driver' ? 'Your vehicle (required to post commutes)' : 'Vehicle (drivers)'}
+            </h2>
+            {mode === 'rider' && (
+              <button
+                type="button"
+                onClick={() => setShowRiderVehicle(false)}
+                className="text-xs font-semibold text-[#475569] hover:text-[#0f172a] cursor-pointer"
+              >
+                Hide
+              </button>
+            )}
+          </div>
+          <div className="space-y-2">
+            <span className="block text-[11px] font-bold uppercase tracking-wide text-[#475569]">
+              Vehicle type
+            </span>
+            <div className="flex flex-wrap gap-1.5" role="group" aria-label="Vehicle type">
+              {VEHICLE_TYPE_OPTIONS.map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => {
+                    setVehicleType(opt.value);
+                    if (isTwoWheeler(opt.value)) setSeats(2);
+                  }}
+                  className={`px-3 py-1.5 rounded-full text-xs font-bold border cursor-pointer ${
+                    vehicleType === opt.value
+                      ? 'bg-[#0f172a] text-white border-[#0f172a]'
+                      : 'bg-white text-[#0f172a] border-[#0f172a]/20 hover:bg-[#faf6ef]'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
+            {vehicleType === 'motorcycle' && (
+              <div className="pt-1">
+                <span className="block text-[11px] font-bold uppercase tracking-wide text-[#475569] mb-1">
+                  Engine capacity (CC)
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  {MOTORCYCLE_CC_TIERS.map((tier) => (
+                    <button
+                      key={tier.value}
+                      type="button"
+                      onClick={() => setEngineCc(tier.value)}
+                      className={`px-3 py-1 rounded-full text-xs font-bold border cursor-pointer ${
+                        Number(engineCc) === tier.value
+                          ? 'bg-[#047857] text-white border-[#047857]'
+                          : 'bg-[#faf6ef] text-[#0f172a] border-[#0f172a]/15'
+                      }`}
+                    >
+                      {tier.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <p className="text-[11px] text-[#475569]">
+              Suggested rider share:{' '}
+              <strong className="text-[#047857]">
+                {formatRatePerKm(
+                  getSuggestedAndMaxRatePaise(
+                    vehicleType,
+                    vehicleType === 'motorcycle' ? Number(engineCc) : null
+                  ).suggested
+                )}
+              </strong>{' '}
+              (max{' '}
+              {formatRatePerKm(
+                getSuggestedAndMaxRatePaise(
+                  vehicleType,
+                  vehicleType === 'motorcycle' ? Number(engineCc) : null
+                ).maxCap
+              )}
+              )
+            </p>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
           <div>
             <label htmlFor={makeId} className="block text-xs font-medium text-slate-700 mb-1">
               Make & model
@@ -280,14 +434,15 @@ export function ProfilePage() {
         </div>
         <button
           type="submit"
-          className="rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 cursor-pointer"
+          className="rounded-xl bg-[#0f172a] px-4 py-2.5 text-xs font-bold text-white hover:bg-slate-800 cursor-pointer"
         >
           {strings.profile.saveVehicle}
         </button>
       </form>
+      )}
 
-      <section className="rounded-2xl bg-white p-5 border border-slate-200 space-y-3">
-        <h2 className="text-sm font-semibold text-slate-900">{strings.profile.blockedUsers}</h2>
+      <section className="card-editorial p-5 space-y-3">
+        <h2 className="text-base font-extrabold text-[#0f172a]">{strings.profile.blockedUsers}</h2>
         {(blocksQ.data || []).length === 0 ? (
           <p className="text-xs text-slate-500">No blocked users.</p>
         ) : (

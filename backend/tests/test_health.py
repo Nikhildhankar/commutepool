@@ -31,7 +31,7 @@ async def test_health_ok(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.mark.asyncio
 async def test_health_degraded_when_osrm_down(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Returns 503 with clear component status when OSRM is unreachable."""
+    """Keeps readiness healthy while reporting an unavailable routing service."""
     mock_session = AsyncMock()
     mock_session.execute = AsyncMock(return_value=None)
 
@@ -45,7 +45,7 @@ async def test_health_degraded_when_osrm_down(monkeypatch: pytest.MonkeyPatch) -
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
             resp = await client.get("/health")
-        assert resp.status_code == 503
+        assert resp.status_code == 200
         assert resp.json() == {"status": "degraded", "db": "ok", "osrm": "error"}
     finally:
         app.dependency_overrides.clear()

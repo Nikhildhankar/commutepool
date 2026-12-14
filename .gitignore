@@ -3,9 +3,12 @@
 .agents/
 .planning/
 .DS_Store
+DEPLOYMENT_FREE.md
+FRONTEND_UI_HANDOFF.md
 
 # Database & local dev
 dev.db
+*.sqlite*
 *.egg-info/
 
 # Environment & secrets
@@ -26,3 +29,4 @@ __pycache__/
 # Node / Frontend
 node_modules/
 frontend/dist/
+.vercel/

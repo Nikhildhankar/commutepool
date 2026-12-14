@@ -7,9 +7,8 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import settings
 from app.geo import LatLng, project_point_onto_route
-from app.models.auth import User
+from app.models.auth import User, Vehicle
 from app.models.booking import AuditLog, Booking
 from app.models.commute import DriverCommute, Ride
 from app.models.safety import Block
@@ -22,7 +21,10 @@ from app.schemas.booking import (
     DeclineIn,
     RequestGroupOut,
 )
-from app.scoring import compute_cost_share_paise
+from app.scoring.cost_share import (
+    compute_rider_share_from_rate_paise,
+    suggested_and_max_rate_paise,
+)
 from app.services.commutes import get_owned_commute, get_owned_request
 from app.services.notifications import emit_notification
 from app.services.ride_gen import today_local
@@ -77,6 +79,17 @@ async def _load_group_by_idempotency(
     )
 
 
+def _require_phone(user: User) -> None:
+    if not (user.phone and user.phone.strip()):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={
+                "code": "phone_required",
+                "message": "Add your phone number in Profile before booking or accepting rides.",
+            },
+        )
+
+
 async def create_booking_group(
     db: AsyncSession,
     rider: User,
@@ -84,6 +97,7 @@ async def create_booking_group(
     idempotency_key: str | None = None,
 ) -> RequestGroupOut:
     """Create one pending booking per chosen ride date in a single request group."""
+    _require_phone(rider)
     if idempotency_key:
         existing_group = await _load_group_by_idempotency(db, rider.id, idempotency_key)
         if existing_group is not None:
@@ -160,7 +174,16 @@ async def create_booking_group(
     p_proj = project_point_onto_route((req.pickup_lat, req.pickup_lng), route_pts)
     d_proj = project_point_onto_route((req.dropoff_lat, req.dropoff_lng), route_pts)
     shared_m = max(0.0, (d_proj.fraction - p_proj.fraction) * commute.route_distance_m)
-    cost = compute_cost_share_paise(shared_m, settings.cost_per_km_paise)
+    driver_vehicle = await db.scalar(select(Vehicle).where(Vehicle.user_id == commute.user_id))
+    v_type = getattr(driver_vehicle, "vehicle_type", "car") if driver_vehicle else "car"
+    v_cc = getattr(driver_vehicle, "engine_cc", None) if driver_vehicle else None
+    suggested_rate, max_cap = suggested_and_max_rate_paise(v_type, v_cc)
+    rate_paise_per_km = (
+        min(commute.custom_rate_paise_per_km, max_cap)
+        if getattr(commute, "custom_rate_paise_per_km", None) is not None
+        else suggested_rate
+    )
+    rider_paise = compute_rider_share_from_rate_paise(shared_m, rate_paise_per_km)
 
     if data.meeting_mode == "door":
         mp = (req.pickup_lat, req.pickup_lng)
@@ -186,7 +209,7 @@ async def create_booking_group(
             shared_distance_m=shared_m,
             message=data.message.strip() if data.message else None,
             status="pending",
-            cost_share_paise=cost.rider_paise,
+            cost_share_paise=rider_paise,
         )
         db.add(b)
         created_bookings.append((b, r.ride_date))
@@ -267,6 +290,7 @@ async def accept_booking_group(
     data: AcceptIn,
 ) -> RequestGroupOut:
     """Atomically accept pending bookings with ascending ride.id FOR UPDATE locks."""
+    _require_phone(driver)
     async with _accept_lock:
         rows = await _load_driver_group_bookings(db, group_id, driver, data.booking_ids)
         ride_ids = sorted({r.id for _, r, _ in rows})

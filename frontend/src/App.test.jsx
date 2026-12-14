@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import '@testing-library/jest-dom/vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -14,12 +14,22 @@ import BrandLogo from './components/BrandLogo.jsx';
 import ConnectedRouteMap from './components/ConnectedRouteMap.jsx';
 import MatchCard from './components/MatchCard.jsx';
 import PlacePicker from './components/PlacePicker.jsx';
-import { ConfirmDialog, RouteCategorySelector } from './components/UiPrimitives.jsx';
+import {
+  ConfirmDialog,
+  DayChips,
+  RouteCategorySelector,
+  SchedulePicker,
+  TimeWindowInput,
+  weekdayBitForISO,
+} from './components/UiPrimitives.jsx';
 import { AuthProvider } from './context/AuthContext.jsx';
 import { LoginPage } from './pages/AuthPages.jsx';
+import HomePage from './pages/HomePage.jsx';
 import { MatchDetailPage } from './pages/MatchesFlowPages.jsx';
 import { strings } from './strings/en.js';
-import { formatPaiseINR } from './utils/format.js';
+import { formatPaiseINR, formatShortDate, istDatePlusDays, titleCaseFirstName } from './utils/format.js';
+import { formatVehicleBadge, getSuggestedAndMaxRatePaise } from './utils/vehiclePricing.js';
+import { fitBoundsToCoords, makeApproxCirclePolygon } from './utils/mapStyle.js';
 
 describe('CommutePool UI & Schemas', () => {
   it('formats INR paise cleanly', () => {
@@ -27,7 +37,7 @@ describe('CommutePool UI & Schemas', () => {
     expect(formatPaiseINR(0)).toBe('₹0');
   });
 
-  it('renders S1 LoginPage with accessible labels', () => {
+  it('renders S1 LoginPage with mobile or email + password fields', () => {
     globalThis.fetch = vi.fn().mockResolvedValue({ ok: false });
     render(
       <AuthProvider>
@@ -37,7 +47,7 @@ describe('CommutePool UI & Schemas', () => {
       </AuthProvider>
     );
     expect(screen.getByText(strings.auth.loginTitle)).toBeInTheDocument();
-    expect(screen.getByLabelText(strings.auth.email)).toBeInTheDocument();
+    expect(screen.getByLabelText(strings.auth.identifier)).toBeInTheDocument();
     expect(screen.getByLabelText(strings.auth.password)).toBeInTheDocument();
   });
 
@@ -170,16 +180,156 @@ describe('CommutePool UI & Schemas', () => {
     expect(screen.getByDisplayValue('Custom Spot')).toBeInTheDocument();
   });
 
-  it('renders ConnectedRouteMap with Start/End pin toggles', () => {
+  it('renders ConnectedRouteMap with Start/End pin toggles and Swap button', () => {
+    const onStartChange = vi.fn();
+    const onEndChange = vi.fn();
+    const a = { label: 'A', lat: 21.25, lng: 81.6 };
+    const b = { label: 'B', lat: 21.19, lng: 81.35 };
     render(
       <ConnectedRouteMap
-        start={{ label: 'A', lat: 21.25, lng: 81.6 }}
-        end={{ label: 'B', lat: 21.19, lng: 81.35 }}
-        onStartChange={() => {}}
-        onEndChange={() => {}}
+        start={a}
+        end={b}
+        onStartChange={onStartChange}
+        onEndChange={onEndChange}
       />
     );
     expect(screen.getByText('Set Start (A)')).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByText('Set End (B)')).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(screen.getByLabelText('Swap start and end'));
+    expect(onStartChange).toHaveBeenCalledWith(b);
+    expect(onEndChange).toHaveBeenCalledWith(a);
+  });
+
+  it('computes map bounds and privacy circle polygons cleanly', () => {
+    const mockMap = { fitBounds: vi.fn(), flyTo: vi.fn() };
+    fitBoundsToCoords(mockMap, [{ lat: 18.52, lng: 73.85 }]);
+    expect(mockMap.flyTo).toHaveBeenCalledTimes(1);
+
+    fitBoundsToCoords(mockMap, [
+      { lat: 18.52, lng: 73.85 },
+      { lat: 18.59, lng: 73.74 },
+    ]);
+    expect(mockMap.fitBounds).toHaveBeenCalledTimes(1);
+
+    const poly = makeApproxCirclePolygon(18.52, 73.85, 300);
+    expect(poly.geometry.type).toBe('Polygon');
+    expect(poly.geometry.coordinates[0].length).toBeGreaterThan(10);
+  });
+
+  it('formats short dates and renders DayChips with quick presets', () => {
+    expect(formatShortDate('2026-12-25')).toMatch(/25 Dec/);
+    const onChange = vi.fn();
+    render(<DayChips mask={31} onChange={onChange} />);
+    expect(screen.getByText('Mon')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('Sun')).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(screen.getByText('Every day'));
+    expect(onChange).toHaveBeenCalledWith(127);
+  });
+
+  it('syncs weekday bit in SchedulePicker and supports Time period mode in TimeWindowInput', () => {
+    expect(weekdayBitForISO('2026-12-14')).toBe(1); // Monday
+    const onDaysMaskChange = vi.fn();
+    render(
+      <SchedulePicker
+        startDate="2026-12-13"
+        endDate="2026-12-13"
+        daysMask={64}
+        onStartChange={() => {}}
+        onEndChange={() => {}}
+        onDaysMaskChange={onDaysMaskChange}
+      />
+    );
+    fireEvent.click(screen.getByText('Specific day'));
+    fireEvent.change(screen.getByLabelText('Pick date'), { target: { value: '2026-12-14' } });
+    expect(onDaysMaskChange).toHaveBeenCalledWith(1);
+
+    const onTimeChange = vi.fn();
+    const onWindowChange = vi.fn();
+    render(
+      <TimeWindowInput
+        label="Pickup time"
+        time="08:30"
+        windowMin={15}
+        onTimeChange={onTimeChange}
+        onWindowChange={onWindowChange}
+      />
+    );
+    fireEvent.click(screen.getByText('Time period'));
+    fireEvent.change(screen.getByLabelText('To'), { target: { value: '09:15' } });
+    expect(onTimeChange).toHaveBeenCalled();
+    expect(onWindowChange).toHaveBeenCalledWith(30);
+
+    expect(titleCaseFirstName('dhankar')).toBe('Dhankar');
+    expect(istDatePlusDays(0)).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  });
+
+  it('renders HomePage 7-day weekly board with dark hero and request tabs', async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const today = istDatePlusDays(0);
+    globalThis.fetch = vi.fn().mockImplementation((url) => {
+      const u = String(url);
+      if (u.includes('/auth/refresh')) {
+        return Promise.resolve({ ok: false, status: 401, json: async () => ({}) });
+      }
+      if (u.includes('/requests') && u.includes('/matches')) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          text: async () => JSON.stringify({ request_id: 1, matches: [] }),
+        });
+      }
+      if (u.includes('/requests')) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          text: async () =>
+            JSON.stringify([
+              {
+                id: 1,
+                user_id: 1,
+                community_id: 1,
+                pickup_lat: 21.24,
+                pickup_lng: 81.66,
+                dropoff_lat: 21.19,
+                dropoff_lng: 81.35,
+                pickup_label: 'Telibandha, Raipur',
+                dropoff_label: 'Sector 6, Bhilai',
+                window_start_local: '08:30:00',
+                window_min: 15,
+                days_mask: 127,
+                max_walk_m: 800,
+                start_date: today,
+                end_date: null,
+                notify_on_match: true,
+                non_smoking_only: true,
+                category: 'general',
+                active: true,
+              },
+            ]),
+        });
+      }
+      return Promise.resolve({ ok: true, status: 200, text: async () => '[]' });
+    });
+
+    render(
+      <QueryClientProvider client={qc}>
+        <AuthProvider>
+          <MemoryRouter>
+            <HomePage />
+          </MemoryRouter>
+        </AuthProvider>
+      </QueryClientProvider>
+    );
+
+    expect(await screen.findByText('Telibandha → Sector 6')).toBeInTheDocument();
+    expect(screen.getAllByText('TODAY').length).toBeGreaterThan(0);
+  });
+
+  it('computes vehicle-type & CC pricing rates and badges cleanly', () => {
+    expect(getSuggestedAndMaxRatePaise('motorcycle', 125)).toEqual({ suggested: 150, maxCap: 250 });
+    expect(getSuggestedAndMaxRatePaise('motorcycle', 350)).toEqual({ suggested: 300, maxCap: 400 });
+    expect(getSuggestedAndMaxRatePaise('suv', null)).toEqual({ suggested: 450, maxCap: 650 });
+    expect(formatVehicleBadge('motorcycle', 125)).toBe('125cc Bike');
+    expect(formatVehicleBadge('suv', null)).toBe('SUV');
   });
 });

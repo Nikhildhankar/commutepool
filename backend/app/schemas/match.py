@@ -1,7 +1,7 @@
 from datetime import date, time
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.schemas.auth import UserPublicOut
 
@@ -39,6 +39,8 @@ class MatchItemOut(BaseModel):
     score: int
     reason: str
     estimated_cost_share_paise: int
+    rate_paise_per_km: int = 250
+    vehicle_options: list[str] = Field(default_factory=list)
     driver_origin_approx: LatLngOut
     driver_dest_approx: LatLngOut
     meeting_pickup_approx: LatLngOut

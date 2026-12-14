@@ -1,19 +1,33 @@
 from datetime import UTC, datetime
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.core.config import settings
 from app.core.db import get_db
+from app.core.rate_limit import rate_limiter
 from app.models.auth import RefreshToken, User
 from app.models.booking import AuditLog, Booking
 from app.models.commute import DriverCommute, Ride, RiderRequest
-from app.schemas.auth import UserMeOut, UserPatchIn, UserPublicOut, VehicleOut, VehiclePutIn
+from app.schemas.auth import (
+    OtpSendIn,
+    UserMeOut,
+    UserPatchIn,
+    UserPublicOut,
+    VehicleOut,
+    VehiclePutIn,
+)
 from app.schemas.safety import MyRideItemOut
-from app.services.auth import get_current_verified_user, upsert_vehicle
+from app.services.auth import (
+    get_current_verified_user,
+    send_phone_otp,
+    upsert_vehicle,
+)
 from app.services.ride_gen import today_local
+from app.services.sms import SmsSender, get_sms_sender
 
 router = APIRouter(prefix="/me", tags=["me"])
 
@@ -25,6 +39,7 @@ def _to_me_out(user: User) -> UserMeOut:
         email=user.email,
         name=user.name,
         phone=user.phone,
+        phone_verified_at=user.phone_verified_at,
         smoking_ok=user.smoking_ok,
         verified_at=user.verified_at,
         vehicle=VehicleOut.model_validate(user.vehicle) if user.vehicle else None,
@@ -38,6 +53,28 @@ async def get_me(
     return _to_me_out(user)
 
 
+@router.post("/phone/otp")
+async def send_profile_phone_otp(
+    body: OtpSendIn,
+    request: Request,
+    user: Annotated[User, Depends(get_current_verified_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+    sms_sender: Annotated[SmsSender, Depends(get_sms_sender)],
+) -> dict:
+    client_ip = request.client.host if request.client else "unknown"
+    rate_limiter.check(f"otp_ip:{client_ip}", max_attempts=10, window_seconds=60)
+    rate_limiter.check(f"otp_phone:{body.phone}", max_attempts=5, window_seconds=300)
+    code = await send_phone_otp(db, body.phone, "phone_change", sms_sender, user_id=user.id)
+    payload: dict = {"sent": True, "phone": body.phone}
+    if (
+        settings.env.lower() != "production"
+        and settings.allow_dev_otp
+        and settings.sms_provider.strip().lower() == "console"
+    ):
+        payload["dev_otp"] = code
+    return payload
+
+
 @router.patch("", response_model=UserMeOut)
 async def patch_me(
     body: UserPatchIn,
@@ -46,8 +83,23 @@ async def patch_me(
 ) -> UserMeOut:
     if body.name is not None:
         user.name = body.name.strip()
-    if body.phone is not None:
-        user.phone = body.phone.strip()
+    if body.phone is not None and body.phone != user.phone:
+        conflict = await db.scalar(
+            select(User).where(
+                User.phone == body.phone,
+                User.deleted_at.is_(None),
+                User.id != user.id,
+            )
+        )
+        if conflict is not None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={
+                    "code": "phone_exists",
+                    "message": "This phone number is already linked to another account.",
+                },
+            )
+        user.phone = body.phone
     if body.smoking_ok is not None:
         user.smoking_ok = body.smoking_ok
     await db.commit()
@@ -70,6 +122,7 @@ async def get_my_rides(
     user: Annotated[User, Depends(get_current_verified_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
     tab: Literal["upcoming", "requests", "past"] = Query(default="upcoming"),
+    limit: int = Query(default=50, ge=1, le=100),
 ) -> list[MyRideItemOut]:
     today = today_local()
     rows = (
@@ -138,6 +191,8 @@ async def get_my_rides(
                 cost_share_paise=booking.cost_share_paise,
             )
         )
+        if len(items) >= limit:
+            break
     return items
 
 

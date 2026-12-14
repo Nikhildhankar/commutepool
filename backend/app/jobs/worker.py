@@ -1,7 +1,7 @@
 import asyncio
 import logging
 
-from apscheduler.schedulers.blocking import BlockingScheduler
+from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
 from app.core.config import settings
 from app.core.db import async_session_factory
@@ -11,31 +11,24 @@ from app.services.ride_gen import extend_all_active_commutes
 logger = logging.getLogger(__name__)
 
 
-def run_daily_ride_generation() -> None:
+async def run_daily_ride_generation() -> None:
     """Daily 60-day ride extension + pending booking expiry."""
-    async def _run() -> tuple[int, int]:
-        async with async_session_factory() as db:
-            created = await extend_all_active_commutes(db)
-            expired = await expire_past_pending_bookings(db)
-            return created, expired
-
-    created, expired = asyncio.run(_run())
+    async with async_session_factory() as db:
+        created = await extend_all_active_commutes(db)
+        expired = await expire_past_pending_bookings(db)
     logger.info("Daily job created %d rides, expired %d bookings", created, expired)
 
 
-def run_email_outbox() -> None:
+async def run_email_outbox() -> None:
     """Interval job dispatching queued emails."""
-    async def _run() -> int:
-        async with async_session_factory() as db:
-            return await dispatch_email_outbox(db)
-
-    sent = asyncio.run(_run())
+    async with async_session_factory() as db:
+        sent = await dispatch_email_outbox(db)
     if sent:
         logger.info("Dispatched %d outbox emails", sent)
 
 
-def main() -> None:
-    scheduler = BlockingScheduler(timezone=settings.tz)
+async def _serve() -> None:
+    scheduler = AsyncIOScheduler(timezone=settings.tz)
     scheduler.add_job(
         run_daily_ride_generation,
         trigger="cron",
@@ -51,8 +44,14 @@ def main() -> None:
         coalesce=True,
         max_instances=1,
     )
-    logger.info("Starting CommutePool worker scheduler (%s)", settings.tz)
+    logger.info("Starting CommutePool async worker scheduler (%s)", settings.tz)
     scheduler.start()
+    while True:
+        await asyncio.sleep(3600)
+
+
+def main() -> None:
+    asyncio.run(_serve())
 
 
 if __name__ == "__main__":

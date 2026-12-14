@@ -14,9 +14,12 @@ from app.schemas.match import (
 )
 from app.scoring import (
     MeetingOptionInput,
-    compute_cost_share_paise,
     compute_score,
     pick_best_meeting_option,
+)
+from app.scoring.cost_share import (
+    compute_rider_share_from_rate_paise,
+    suggested_and_max_rate_paise,
 )
 
 SortMode = Literal["best", "earliest", "least_walk"]
@@ -120,7 +123,15 @@ async def _evaluate_one(
         return None
 
     shared_distance_m = max(0.0, (cand.d_proj.fraction - cand.p_proj.fraction) * c.route_distance_m)
-    cost = compute_cost_share_paise(shared_distance_m, cost_per_km_paise)
+    v_type = getattr(cand.driver.vehicle, "vehicle_type", "car") if cand.driver.vehicle else "car"
+    v_cc = getattr(cand.driver.vehicle, "engine_cc", None) if cand.driver.vehicle else None
+    suggested_rate, max_cap = suggested_and_max_rate_paise(v_type, v_cc)
+    rate_paise_per_km = (
+        min(c.custom_rate_paise_per_km, max_cap)
+        if getattr(c, "custom_rate_paise_per_km", None) is not None
+        else suggested_rate
+    )
+    rider_paise = compute_rider_share_from_rate_paise(shared_distance_m, rate_paise_per_km)
 
     # Apply privacy rules: ~300 m grid blur on driver points + 500 m route-end trimming
     origin_approx = blur_point(origin)
@@ -143,7 +154,9 @@ async def _evaluate_one(
         time_diff_min=round(abs(best.time_diff_s) / 60.0),
         score=best.score,
         reason=best.reason,
-        estimated_cost_share_paise=cost.rider_paise,
+        estimated_cost_share_paise=rider_paise,
+        rate_paise_per_km=rate_paise_per_km,
+        vehicle_options=list(getattr(c, "vehicle_options", None) or []),
         driver_origin_approx=LatLngOut(lat=origin_approx[0], lng=origin_approx[1]),
         driver_dest_approx=LatLngOut(lat=dest_approx[0], lng=dest_approx[1]),
         meeting_pickup_approx=LatLngOut(lat=mp_approx[0], lng=mp_approx[1]),

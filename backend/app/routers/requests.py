@@ -38,6 +38,7 @@ async def list_requests(
         .where(
             RiderRequest.user_id == user.id,
             RiderRequest.community_id == user.community_id,
+            RiderRequest.active.is_(True),
         )
         .order_by(RiderRequest.id.desc())
     )

@@ -1,7 +1,7 @@
 from datetime import UTC, datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -18,12 +18,14 @@ router = APIRouter(prefix="/notifications", tags=["notifications"])
 async def list_notifications(
     user: Annotated[User, Depends(get_current_verified_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
+    limit: int = Query(default=50, ge=1, le=100),
 ) -> list[NotificationOut]:
     rows = (
         await db.scalars(
             select(Notification)
             .where(Notification.user_id == user.id)
             .order_by(Notification.read_at.is_not(None), Notification.created_at.desc())
+            .limit(limit)
         )
     ).all()
     return [NotificationOut.model_validate(r) for r in rows]

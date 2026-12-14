@@ -16,14 +16,17 @@ export const VehicleSchema = z.object({
   colour: z.string(),
   plate: z.string(),
   seats: z.number(),
+  vehicle_type: z.string().default('car'),
+  engine_cc: z.number().nullable().optional(),
 });
 
 export const UserMeSchema = z.object({
   id: z.number(),
   community_id: z.number(),
-  email: z.string(),
+  email: z.string().nullable(),
   name: z.string(),
   phone: z.string().nullable(),
+  phone_verified_at: z.string().nullable().optional(),
   smoking_ok: z.boolean(),
   verified_at: z.string().nullable(),
   vehicle: VehicleSchema.nullable(),
@@ -35,6 +38,8 @@ export const UserPublicSchema = z.object({
   community_id: z.number(),
   vehicle_make: z.string().nullable(),
   vehicle_colour: z.string().nullable(),
+  vehicle_type: z.string().nullable().optional(),
+  engine_cc: z.number().nullable().optional(),
   smoking_ok: z.boolean(),
 });
 
@@ -57,6 +62,8 @@ export const CommuteSchema = z.object({
   end_date: z.string().nullable(),
   smoking_ok: z.boolean(),
   category: z.string().default('general'),
+  custom_rate_paise_per_km: z.number().nullable().optional(),
+  vehicle_options: z.array(z.string()).optional().default([]),
   route_duration_s: z.number(),
   route_distance_m: z.number(),
   active: z.boolean(),
@@ -98,6 +105,8 @@ export const MatchItemSchema = z.object({
   score: z.number(),
   reason: z.string(),
   estimated_cost_share_paise: z.number(),
+  rate_paise_per_km: z.number().optional().default(250),
+  vehicle_options: z.array(z.string()).optional().default([]),
   driver_origin_approx: LatLngSchema,
   driver_dest_approx: LatLngSchema,
   meeting_pickup_approx: LatLngSchema,

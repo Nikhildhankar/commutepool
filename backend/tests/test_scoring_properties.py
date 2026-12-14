@@ -7,6 +7,10 @@ from app.scoring import (
     compute_score,
     pick_best_meeting_option,
 )
+from app.scoring.cost_share import (
+    compute_rider_share_from_rate_paise,
+    suggested_and_max_rate_paise,
+)
 
 
 def test_prd_worked_example_karan_and_meera() -> None:
@@ -65,3 +69,15 @@ def test_cost_share_always_sums_to_total(shared_m: float, cost_per_km: int) -> N
     assert share.rider_paise >= 0
     assert share.driver_paise >= share.rider_paise
     assert share.rider_paise + share.driver_paise == share.total_paise
+
+
+def test_vehicle_type_and_cc_rates_and_caps() -> None:
+    """Verify motorcycle CC tiers, car/SUV/EV rates, and share math."""
+    assert suggested_and_max_rate_paise("motorcycle", 125) == (150, 250)
+    assert suggested_and_max_rate_paise("motorcycle", 200) == (200, 300)
+    assert suggested_and_max_rate_paise("motorcycle", 350) == (300, 400)
+    assert suggested_and_max_rate_paise("car", None) == (350, 550)
+    assert suggested_and_max_rate_paise("suv", None) == (450, 650)
+    assert suggested_and_max_rate_paise("ev_2w", None) == (100, 180)
+    assert suggested_and_max_rate_paise("ev_4w", None) == (200, 350)
+    assert compute_rider_share_from_rate_paise(10_000, 150) == 1500

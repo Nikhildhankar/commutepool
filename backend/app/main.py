@@ -1,24 +1,77 @@
+import logging
+from contextlib import asynccontextmanager
 from typing import Annotated
 
 import httpx
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.core.db import get_db
+from app.core.db import engine, get_db
 from app.routers.auth import router as auth_router
 from app.routers.bookings import router as bookings_router
 from app.routers.commutes import router as commutes_router
 from app.routers.matches import router as matches_router
 from app.routers.me import router as me_router
 from app.routers.notifications import router as notifications_router
+from app.routers.places import router as places_router
 from app.routers.requests import router as requests_router
 from app.routers.safety import router as safety_router
 
-app = FastAPI(title="CommutePool API", version="0.1.0")
+logger = logging.getLogger(__name__)
+_WEAK_SECRETS = {"dev-secret-key-change-me", "change-me-to-a-long-random-secret", ""}
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    """Validate security config in production and sync local SQLite schema."""
+    if settings.env.lower() == "production":
+        if settings.secret_key in _WEAK_SECRETS or len(settings.secret_key) < 32:
+            raise RuntimeError("SECRET_KEY must be a strong >=32 char random secret in production")
+        if not settings.cookie_secure:
+            raise RuntimeError("COOKIE_SECURE must be true in production")
+    elif settings.secret_key in _WEAK_SECRETS:
+        logger.warning(
+            "Using default development SECRET_KEY; set a strong SECRET_KEY before deploy."
+        )
+
+    if settings.database_url.startswith("sqlite"):
+        alters = [
+            "ALTER TABLE vehicles ADD COLUMN vehicle_type VARCHAR(24) NOT NULL DEFAULT 'car'",
+            "ALTER TABLE vehicles ADD COLUMN engine_cc INTEGER",
+            "ALTER TABLE driver_commutes ADD COLUMN custom_rate_paise_per_km INTEGER",
+            "ALTER TABLE driver_commutes ADD COLUMN vehicle_options JSON NOT NULL DEFAULT '[]'",
+            "ALTER TABLE users ADD COLUMN phone_verified_at DATETIME",
+            """CREATE TABLE IF NOT EXISTS otp_verifications (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                phone VARCHAR(32) NOT NULL,
+                user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+                purpose VARCHAR(24) NOT NULL DEFAULT 'login',
+                code_hash VARCHAR(64) NOT NULL,
+                attempts INTEGER NOT NULL DEFAULT 0,
+                expires_at DATETIME NOT NULL,
+                used_at DATETIME,
+                created_at DATETIME NOT NULL
+            )""",
+            "CREATE INDEX IF NOT EXISTS ix_otp_verifications_phone ON otp_verifications(phone)",
+            (
+                "CREATE UNIQUE INDEX IF NOT EXISTS uq_users_phone ON users(phone) "
+                "WHERE phone IS NOT NULL AND deleted_at IS NULL"
+            ),
+        ]
+        async with engine.begin() as conn:
+            for stmt in alters:
+                try:
+                    await conn.execute(text(stmt))
+                except Exception:
+                    pass
+    yield
+
+
+app = FastAPI(title="CommutePool API", version="0.1.0", lifespan=lifespan)
 app.include_router(auth_router)
 app.include_router(me_router)
 app.include_router(commutes_router)
@@ -26,11 +79,45 @@ app.include_router(requests_router)
 app.include_router(matches_router)
 app.include_router(bookings_router)
 app.include_router(notifications_router)
+app.include_router(places_router)
 app.include_router(safety_router)
+
+_CONFIGURED_ORIGINS = [
+    origin.strip().rstrip("/")
+    for origin in settings.allowed_origin.split(",")
+    if origin.strip()
+]
+_ALLOWED_ORIGINS = {
+    *_CONFIGURED_ORIGINS,
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+}
+
+
+@app.middleware("http")
+async def csrf_origin_guard(request: Request, call_next):
+    """Reject mutating browser requests whose Origin header is not in allowed origins."""
+    if request.method in ("POST", "PUT", "PATCH", "DELETE"):
+        origin = request.headers.get("origin")
+        if origin and origin.rstrip("/") not in _ALLOWED_ORIGINS:
+            return JSONResponse(
+                status_code=403,
+                content={
+                    "detail": {
+                        "code": "csrf_origin_rejected",
+                        "message": "Origin not allowed",
+                    }
+                },
+            )
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    return response
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[settings.allowed_origin],
+    allow_origins=_CONFIGURED_ORIGINS or ["http://localhost:5173"],
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type", "Idempotency-Key"],
@@ -59,9 +146,10 @@ async def health(db: Annotated[AsyncSession, Depends(get_db)]) -> JSONResponse:
         db_ok = False
 
     osrm_ok = await check_osrm()
-    healthy = db_ok and osrm_ok
+    # Keep platform health checks independent of transient third-party routing outages.
+    healthy = db_ok
     payload = {
-        "status": "ok" if healthy else "degraded",
+        "status": "ok" if healthy and osrm_ok else "degraded",
         "db": "ok" if db_ok else "error",
         "osrm": "ok" if osrm_ok else "error",
     }

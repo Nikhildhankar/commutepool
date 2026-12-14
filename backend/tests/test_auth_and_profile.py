@@ -242,7 +242,7 @@ async def test_profile_vehicle_and_public_schema_hides_pii(
         json={"phone": "9876543210", "smoking_ok": False},
     )
     assert patched.status_code == 200
-    assert patched.json()["phone"] == "9876543210"
+    assert patched.json()["phone"] == "+919876543210"
 
     veh = await client.put(
         "/me/vehicle",

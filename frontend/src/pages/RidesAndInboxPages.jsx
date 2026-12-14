@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Calendar, Inbox, Phone } from 'lucide-react';
+import { Calendar, Clock, Download, Inbox, Lock, MessageCircle, Phone, Share2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { z } from 'zod';
@@ -8,7 +8,76 @@ import { BookingDetailSchema, MyRideItemSchema } from '../api/schemas.js';
 import MapView from '../components/MapView.jsx';
 import { ConfirmDialog, EmptyState, ErrorBanner, StatusChip } from '../components/UiPrimitives.jsx';
 import { strings } from '../strings/en.js';
-import { formatPaiseINR } from '../utils/format.js';
+import { formatPaiseINR, formatShortDate } from '../utils/format.js';
+
+function DriverRequestGroupCard({ group, onAction }) {
+  const [selectedIds, setSelectedIds] = useState(() => group.items.map((it) => it.booking_id));
+
+  const toggle = (id) => {
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
+  return (
+    <div className="card-editorial p-4 sm:p-5 space-y-3">
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <h3 className="text-base font-extrabold text-[#0f172a]">{group.rider}</h3>
+          <p className="text-xs text-[#475569] mt-0.5">
+            Wants {group.items.length} {group.items.length === 1 ? 'date' : 'dates'} · {group.route}
+          </p>
+        </div>
+        <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 text-amber-900 px-2.5 py-0.5 text-xs font-bold shrink-0">
+          <Clock className="w-3 h-3" />
+          Pending
+        </span>
+      </div>
+
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+        {group.items.map((it) => {
+          const checked = selectedIds.includes(it.booking_id);
+          return (
+            <label
+              key={it.booking_id}
+              className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-semibold cursor-pointer transition-colors ${
+                checked
+                  ? 'border-[#0f172a]/30 bg-white text-[#0f172a]'
+                  : 'border-[#0f172a]/15 bg-[#faf6ef] text-[#475569]'
+              }`}
+            >
+              <input
+                type="checkbox"
+                checked={checked}
+                onChange={() => toggle(it.booking_id)}
+                className="w-4 h-4 accent-[#be123c] rounded"
+              />
+              <span className="tabular-nums">{formatShortDate(it.ride_date)}</span>
+            </label>
+          );
+        })}
+      </div>
+
+      <div className="flex gap-2.5 pt-1">
+        <button
+          type="button"
+          disabled={selectedIds.length === 0}
+          onClick={() => onAction(group.gid, 'accept', selectedIds)}
+          className="flex-1 rounded-xl bg-[#f97316] border border-[#0f172a]/20 py-2.5 text-xs font-bold text-[#0f172a] hover:bg-[#ea580c] disabled:opacity-50 cursor-pointer"
+        >
+          {selectedIds.length === group.items.length
+            ? strings.rides.acceptAll
+            : `Accept ${selectedIds.length} dates`}
+        </button>
+        <button
+          type="button"
+          onClick={() => onAction(group.gid, 'decline', null)}
+          className="flex-1 rounded-xl border border-[#0f172a]/25 bg-white py-2.5 text-xs font-bold text-[#0f172a] hover:bg-[#faf6ef] cursor-pointer"
+        >
+          {strings.rides.decline}
+        </button>
+      </div>
+    </div>
+  );
+}
 
 /** S8: Driver Requests Inbox */
 export function InboxPage() {
@@ -35,10 +104,13 @@ export function InboxPage() {
     }, {})
   );
 
-  const act = async (gid, action) => {
+  const act = async (gid, action, bookingIds) => {
     setError('');
     try {
-      await apiFetch(`/bookings/groups/${gid}/${action}`, { method: 'POST', body: {} });
+      await apiFetch(`/bookings/groups/${gid}/${action}`, {
+        method: 'POST',
+        body: bookingIds ? { booking_ids: bookingIds } : {},
+      });
       await qc.invalidateQueries({ queryKey: ['my-rides'] });
     } catch (err) {
       setError(err.message);
@@ -46,48 +118,17 @@ export function InboxPage() {
   };
 
   return (
-    <div className="space-y-4">
-      <h1 className="text-lg font-bold text-slate-900">{strings.nav.requestsInbox}</h1>
+    <div className="space-y-4 max-w-2xl mx-auto">
+      <h1 className="text-2xl font-extrabold text-[#0f172a]">{strings.nav.requestsInbox}</h1>
       <ErrorBanner message={error || pendingQ.error?.message} />
       {pendingQ.isLoading ? (
-        <p className="text-sm text-slate-500">Loading requests…</p>
+        <p className="text-sm text-[#475569]">Loading requests…</p>
       ) : groups.length === 0 ? (
         <EmptyState icon={Inbox} message={strings.rides.noRequests} />
       ) : (
         <div className="space-y-3">
           {groups.map((g) => (
-            <div key={g.gid} className="rounded-2xl bg-white p-4 border border-slate-200 space-y-2">
-              <div className="flex items-center justify-between">
-                <p className="text-sm font-semibold text-slate-900">{g.rider}</p>
-                <span className="text-xs text-slate-500">{g.route}</span>
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {g.items.map((it) => (
-                  <span
-                    key={it.booking_id}
-                    className="rounded-md bg-slate-100 px-2 py-0.5 text-xs text-slate-700"
-                  >
-                    {it.ride_date}
-                  </span>
-                ))}
-              </div>
-              <div className="flex gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => act(g.gid, 'decline')}
-                  className="flex-1 rounded-lg border border-slate-300 py-2 text-xs font-medium text-slate-800 hover:bg-slate-50 cursor-pointer"
-                >
-                  {strings.rides.decline}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => act(g.gid, 'accept')}
-                  className="flex-1 rounded-lg bg-emerald-700 py-2 text-xs font-semibold text-white hover:bg-emerald-800 cursor-pointer"
-                >
-                  {strings.rides.acceptAll}
-                </button>
-              </div>
-            </div>
+            <DriverRequestGroupCard key={g.gid} group={g} onAction={act} />
           ))}
         </div>
       )}
@@ -97,7 +138,9 @@ export function InboxPage() {
 
 /** S9: My Rides */
 export function MyRidesPage() {
+  const qc = useQueryClient();
   const [params, setParams] = useSearchParams();
+  const [actionError, setActionError] = useState('');
   const tab = params.get('tab') || 'upcoming';
 
   const ridesQ = useQuery({
@@ -105,45 +148,93 @@ export function MyRidesPage() {
     queryFn: () => apiFetch(`/me/rides?tab=${tab}`, { schema: z.array(MyRideItemSchema) }),
   });
 
+  const reqCountQ = useQuery({
+    queryKey: ['my-rides', 'requests'],
+    queryFn: () => apiFetch('/me/rides?tab=requests', { schema: z.array(MyRideItemSchema) }),
+  });
+
+  const requestCount = (reqCountQ.data || []).length;
+
+  const driverGroups = useMemo(() => {
+    if (tab !== 'requests') return [];
+    const incoming = (ridesQ.data || []).filter((item) => item.role === 'driver');
+    return Object.values(
+      incoming.reduce((acc, item) => {
+        if (!acc[item.request_group_id]) {
+          acc[item.request_group_id] = {
+            gid: item.request_group_id,
+            rider: item.other_user.display_name,
+            route: `${item.origin_label} → ${item.dest_label}`,
+            items: [],
+          };
+        }
+        acc[item.request_group_id].items.push(item);
+        return acc;
+      }, {})
+    );
+  }, [ridesQ.data, tab]);
+
+  const riderRequests = useMemo(() => {
+    if (tab !== 'requests') return ridesQ.data || [];
+    return (ridesQ.data || []).filter((item) => item.role !== 'driver');
+  }, [ridesQ.data, tab]);
+
+  const actGroup = async (gid, action, bookingIds) => {
+    setActionError('');
+    try {
+      await apiFetch(`/bookings/groups/${gid}/${action}`, {
+        method: 'POST',
+        body: bookingIds ? { booking_ids: bookingIds } : {},
+      });
+      await qc.invalidateQueries({ queryKey: ['my-rides'] });
+    } catch (err) {
+      setActionError(err.message);
+    }
+  };
+
   return (
-    <div className="space-y-4">
-      <h1 className="text-lg font-bold text-slate-900">{strings.nav.myRides}</h1>
-      <div className="inline-flex rounded-xl bg-slate-200/70 p-1 gap-1">
-        {(['upcoming', 'requests', 'past']).map((t) => (
+    <div className="space-y-5 max-w-2xl mx-auto">
+      <h1 className="text-2xl font-extrabold text-[#0f172a]">{strings.nav.myRides}</h1>
+      <div className="grid grid-cols-3 rounded-xl border border-[#0f172a]/20 bg-white p-0.5">
+        {['upcoming', 'requests', 'past'].map((t) => (
           <button
             key={t}
             type="button"
             onClick={() => setParams({ tab: t })}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
-              tab === t ? 'bg-white text-emerald-800 shadow-xs' : 'text-slate-600'
+            className={`py-2 rounded-[10px] text-xs font-bold cursor-pointer transition-colors ${
+              tab === t ? 'bg-[#0f172a] text-white' : 'text-[#475569] hover:text-[#0f172a]'
             }`}
           >
             {strings.rides[t]}
+            {t === 'requests' && requestCount > 0 ? ` · ${requestCount}` : ''}
           </button>
         ))}
       </div>
 
-      {ridesQ.error && <ErrorBanner message={ridesQ.error.message} onRetry={() => ridesQ.refetch()} />}
+      <ErrorBanner message={actionError || ridesQ.error?.message} onRetry={() => ridesQ.refetch()} />
 
       {ridesQ.isLoading ? (
-        <p className="text-sm text-slate-500">Loading rides…</p>
+        <p className="text-sm text-[#475569]">Loading rides…</p>
       ) : (ridesQ.data || []).length === 0 ? (
         <EmptyState icon={Calendar} message={strings.rides.empty} />
       ) : (
-        <div className="space-y-2.5">
-          {ridesQ.data.map((item) => (
+        <div className="space-y-3">
+          {driverGroups.map((g) => (
+            <DriverRequestGroupCard key={g.gid} group={g} onAction={actGroup} />
+          ))}
+          {riderRequests.map((item) => (
             <Link
               key={item.booking_id}
               to={`/rides/${item.booking_id}`}
-              className="block rounded-2xl bg-white p-4 border border-slate-200 hover:border-emerald-300"
+              className="block card-editorial p-4 hover:border-[#0f172a]/35 transition-colors"
             >
               <div className="flex items-center justify-between gap-2">
-                <p className="text-sm font-semibold text-slate-900">
-                  {item.ride_date} · {item.origin_label} → {item.dest_label}
+                <p className="text-sm font-bold text-[#0f172a]">
+                  {formatShortDate(item.ride_date)} · {item.origin_label} → {item.dest_label}
                 </p>
                 <StatusChip status={item.status} />
               </div>
-              <p className="text-xs text-slate-500 mt-1">
+              <p className="text-xs text-[#475569] mt-1 tabular-nums">
                 {item.other_user.display_name} · {item.role} · {formatPaiseINR(item.cost_share_paise)}
               </p>
             </Link>
@@ -228,82 +319,173 @@ export function RideDetailPage() {
     ];
   }, [d]);
 
-  if (detailQ.isLoading) return <p className="text-sm text-slate-500">Loading…</p>;
+  if (detailQ.isLoading) return <p className="text-sm text-[#475569]">Loading…</p>;
   if (detailQ.error) return <ErrorBanner message={detailQ.error.message} />;
 
   const pickupPt = d.pickup_exact || d.pickup_approx;
 
   return (
     <div className="max-w-xl mx-auto space-y-4">
-      <div className="rounded-2xl bg-white p-5 border border-slate-200 space-y-3">
-        <div className="flex items-center justify-between">
-          <h1 className="text-base font-bold text-slate-900">
-            {d.ride_date} · {d.depart_local_time.slice(0, 5)}
-          </h1>
-          <StatusChip status={d.status} />
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-extrabold text-[#0f172a]">{formatShortDate(d.ride_date)}</h1>
+          <p className="text-xl font-extrabold text-[#0f172a] tabular-nums">
+            {d.depart_local_time.slice(0, 5)}
+          </p>
         </div>
+        <StatusChip status={d.status} />
+      </div>
 
-        <ErrorBanner message={actionError} />
-        {reportedMsg && <p className="text-xs font-medium text-emerald-800">{reportedMsg}</p>}
+      <ErrorBanner message={actionError} />
+      {reportedMsg && <p className="text-xs font-semibold text-emerald-800">{reportedMsg}</p>}
 
+      <div className="card-editorial overflow-hidden">
         <MapView
           markers={markers}
           center={[pickupPt.lng, pickupPt.lat]}
-          className="h-48 w-full rounded-xl overflow-hidden border border-slate-200"
+          className="h-48 w-full"
         />
+      </div>
 
-        {d.details_revealed ? (
-          <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3 space-y-1 text-sm">
-            <p className="font-semibold text-emerald-950">{d.other_user_full_name}</p>
-            {d.other_user_phone && (
-              <a
-                href={`tel:${d.other_user_phone}`}
-                className="inline-flex items-center gap-1.5 text-emerald-800 font-medium underline"
-              >
-                <Phone className="w-3.5 h-3.5" />
-                {d.other_user_phone}
-              </a>
-            )}
-            {d.vehicle_plate && (
-              <p className="text-xs text-emerald-900">
-                {d.vehicle_colour} {d.vehicle_make} · {d.vehicle_plate}
-              </p>
-            )}
+      {d.details_revealed ? (
+        <div className="card-editorial p-5 space-y-3.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-[#475569]">
+              Confirmed contact
+            </span>
+            <span className="inline-flex items-center gap-1 rounded-full bg-[#f3efe6] px-2.5 py-0.5 text-[11px] font-semibold text-[#475569]">
+              <Clock className="w-3 h-3" />
+              Visible until 24h after ride
+            </span>
           </div>
-        ) : (
-          <p className="text-xs text-slate-500">{strings.rides.revealHidden}</p>
-        )}
 
-        <div className="rounded-xl bg-slate-50 p-3 text-xs text-slate-700">
-          <p className="font-semibold text-slate-900">
-            Suggested share: {formatPaiseINR(d.cost_share_paise)}
-          </p>
-          <p className="mt-0.5 text-slate-500">{d.cost_disclaimer}</p>
-        </div>
+          <h2 className="text-xl font-extrabold text-[#0f172a]">{d.other_user_full_name}</h2>
 
-        <div className="flex flex-wrap gap-2 pt-2">
-          {(d.status === 'pending' || d.status === 'accepted') && (
+          {d.other_user_phone && (
+            <a
+              href={`tel:${d.other_user_phone}`}
+              className="w-full rounded-xl bg-[#f97316] border border-[#0f172a]/20 py-3 px-4 flex items-center justify-center gap-2 text-sm font-bold text-[#0f172a] hover:bg-[#ea580c]"
+            >
+              <Phone className="w-4 h-4" />
+              <span className="tabular-nums">{d.other_user_phone}</span>
+            </a>
+          )}
+
+          {d.vehicle_plate && (
+            <div className="flex items-center gap-2.5 flex-wrap pt-1">
+              <span className="rounded-lg bg-amber-50 border border-[#0f172a]/25 px-2.5 py-1 text-xs font-mono font-bold text-[#0f172a] tracking-wider">
+                {d.vehicle_plate}
+              </span>
+              <span className="text-xs font-medium text-[#475569]">
+                {d.vehicle_colour} {d.vehicle_make}
+              </span>
+            </div>
+          )}
+
+          {/* Quick WhatsApp coordination & trusted-contact share + .ics export */}
+          <div className="flex flex-wrap gap-2 pt-2 border-t border-[#0f172a]/10">
+            {d.other_user_phone && (
+              <>
+                <a
+                  href={`https://wa.me/${d.other_user_phone.replace(/[^0-9]/g, '')}?text=${encodeURIComponent("Hi! I'm at the pickup point.")}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#0f172a]/20 bg-[#faf6ef] px-3 py-1.5 text-xs font-bold text-[#0f172a] hover:bg-emerald-50"
+                >
+                  <MessageCircle className="w-3.5 h-3.5 text-[#047857]" />
+                  I&apos;m at pickup
+                </a>
+                <a
+                  href={`https://wa.me/${d.other_user_phone.replace(/[^0-9]/g, '')}?text=${encodeURIComponent('Hi! Running about 5 minutes late.')}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#0f172a]/20 bg-[#faf6ef] px-3 py-1.5 text-xs font-bold text-[#0f172a] hover:bg-emerald-50"
+                >
+                  <Clock className="w-3.5 h-3.5 text-[#f97316]" />
+                  Running 5 min late
+                </a>
+              </>
+            )}
+            <a
+              href={`https://wa.me/?text=${encodeURIComponent(`CommutePool ride on ${formatShortDate(d.ride_date)} at ${d.depart_local_time.slice(0, 5)} with ${d.other_user_full_name}${d.vehicle_plate ? ` (${d.vehicle_plate})` : ''}.`)}`}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#0f172a]/20 bg-white px-3 py-1.5 text-xs font-bold text-[#0f172a] hover:bg-[#faf6ef]"
+            >
+              <Share2 className="w-3.5 h-3.5 text-[#047857]" />
+              Share ride
+            </a>
             <button
               type="button"
-              onClick={() => setConfirmCancel(true)}
-              className="flex-1 rounded-lg border border-rose-300 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50 cursor-pointer"
+              onClick={() => {
+                const dt = `${d.ride_date.replace(/-/g, '')}T${d.depart_local_time.replace(/:/g, '').slice(0, 6)}`;
+                const ics = [
+                  'BEGIN:VCALENDAR',
+                  'VERSION:2.0',
+                  'BEGIN:VEVENT',
+                  `SUMMARY:CommutePool Ride with ${d.other_user_full_name}`,
+                  `DTSTART;TZID=Asia/Kolkata:${dt}`,
+                  'DURATION:PT45M',
+                  `DESCRIPTION:Vehicle ${d.vehicle_plate || ''} | Est. share ${formatPaiseINR(d.cost_share_paise)}`,
+                  'END:VEVENT',
+                  'END:VCALENDAR',
+                ].join('\r\n');
+                const blob = new Blob([ics], { type: 'text/calendar;charset=utf-8' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `commutepool-${d.ride_date}.ics`;
+                a.click();
+                URL.revokeObjectURL(url);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#0f172a]/20 bg-white px-3 py-1.5 text-xs font-bold text-[#0f172a] hover:bg-[#faf6ef] cursor-pointer"
             >
-              {strings.rides.cancelThisDate}
+              <Download className="w-3.5 h-3.5" />
+              Add to calendar
             </button>
-          )}
+          </div>
+        </div>
+      ) : (
+        <div className="rounded-2xl bg-[#f3efe6] border border-[#0f172a]/10 p-4 flex items-start gap-2.5 text-xs text-[#0f172a]">
+          <Lock className="w-4 h-4 text-[#047857] shrink-0 mt-0.5" />
+          <span>{strings.rides.revealHidden}</span>
+        </div>
+      )}
+
+      <div className="card-editorial p-4 flex items-center justify-between gap-4">
+        <div>
+          <p className="text-[10px] font-bold uppercase tracking-wider text-[#475569]">Est. share</p>
+          <p className="text-2xl font-extrabold text-[#0f172a] tabular-nums">
+            {formatPaiseINR(d.cost_share_paise)}
+          </p>
+        </div>
+        <p className="text-xs text-[#475569] text-right max-w-xs">{d.cost_disclaimer}</p>
+      </div>
+
+      <div className="space-y-3 pt-1">
+        {(d.status === 'pending' || d.status === 'accepted') && (
           <button
             type="button"
-            onClick={() => setConfirmReport(true)}
-            className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+            onClick={() => setConfirmCancel(true)}
+            className="w-full rounded-xl border border-[#0f172a]/25 bg-white py-3 text-xs font-bold text-[#0f172a] hover:bg-[#faf6ef] cursor-pointer"
           >
-            Report
+            {strings.rides.cancelThisDate}
           </button>
+        )}
+        <div className="flex items-center justify-center gap-6 text-xs">
           <button
             type="button"
             onClick={() => setConfirmBlock(true)}
-            className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+            className="font-semibold text-[#0f172a] underline cursor-pointer"
           >
-            Block
+            Block {d.other_user.display_name}
+          </button>
+          <button
+            type="button"
+            onClick={() => setConfirmReport(true)}
+            className="font-semibold text-rose-700 underline cursor-pointer"
+          >
+            Report
           </button>
         </div>
       </div>

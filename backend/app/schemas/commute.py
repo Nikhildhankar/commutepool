@@ -54,6 +54,8 @@ class CommuteCreateIn(BaseModel):
     smoking_ok: bool = False
     category: RouteCategory = "general"
     return_depart_local_time: time | None = None
+    custom_rate_paise_per_km: int | None = Field(default=None, ge=0, le=1000)
+    vehicle_options: list[str] = Field(default_factory=list, max_length=6)
 
     @field_validator("window_min")
     @classmethod
@@ -165,6 +167,8 @@ class CommuteOut(BaseModel):
     end_date: date | None
     smoking_ok: bool
     category: str
+    custom_rate_paise_per_km: int | None = None
+    vehicle_options: list[str] = Field(default_factory=list)
     route_duration_s: float
     route_distance_m: float
     active: bool

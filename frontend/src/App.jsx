@@ -5,6 +5,7 @@ import Layout from './components/Layout.jsx';
 import { AuthProvider, useAuth } from './context/AuthContext.jsx';
 import { LoginPage, RegisterPage } from './pages/AuthPages.jsx';
 import HomePage from './pages/HomePage.jsx';
+import LandingPage from './pages/LandingPage.jsx';
 import { MatchDetailPage, MatchesPage, PostRequestPage } from './pages/MatchesFlowPages.jsx';
 import { NotificationsPage, ProfilePage } from './pages/NotificationsAndProfilePages.jsx';
 import PostCommutePage from './pages/PostCommutePage.jsx';
@@ -41,10 +42,21 @@ class ErrorBoundary extends Component {
   }
 }
 
+function RootGate() {
+  const { user, loading } = useAuth();
+  if (loading) {
+    return <div className="min-h-screen bg-[#faf6ef] flex items-center justify-center text-sm text-[#475569]">Loading…</div>;
+  }
+  if (!user) {
+    return <LandingPage />;
+  }
+  return <Layout />;
+}
+
 function ProtectedRoute({ children }) {
   const { user, loading } = useAuth();
   if (loading) {
-    return <div className="min-h-screen flex items-center justify-center text-sm text-slate-500">Loading…</div>;
+    return <div className="min-h-screen bg-[#faf6ef] flex items-center justify-center text-sm text-[#475569]">Loading…</div>;
   }
   if (!user) {
     return <Navigate to="/login" replace />;
@@ -61,24 +73,17 @@ export default function App() {
             <Routes>
               <Route path="/login" element={<LoginPage />} />
               <Route path="/register" element={<RegisterPage />} />
-              <Route
-                path="/"
-                element={
-                  <ProtectedRoute>
-                    <Layout />
-                  </ProtectedRoute>
-                }
-              >
+              <Route path="/" element={<RootGate />}>
                 <Route index element={<HomePage />} />
-                <Route path="commutes/new" element={<PostCommutePage />} />
-                <Route path="requests/new" element={<PostRequestPage />} />
-                <Route path="requests/:requestId/matches" element={<MatchesPage />} />
-                <Route path="requests/:requestId/matches/:commuteId" element={<MatchDetailPage />} />
-                <Route path="inbox" element={<InboxPage />} />
-                <Route path="rides" element={<MyRidesPage />} />
-                <Route path="rides/:bookingId" element={<RideDetailPage />} />
-                <Route path="notifications" element={<NotificationsPage />} />
-                <Route path="profile" element={<ProfilePage />} />
+                <Route path="commutes/new" element={<ProtectedRoute><PostCommutePage /></ProtectedRoute>} />
+                <Route path="requests/new" element={<ProtectedRoute><PostRequestPage /></ProtectedRoute>} />
+                <Route path="requests/:requestId/matches" element={<ProtectedRoute><MatchesPage /></ProtectedRoute>} />
+                <Route path="requests/:requestId/matches/:commuteId" element={<ProtectedRoute><MatchDetailPage /></ProtectedRoute>} />
+                <Route path="inbox" element={<ProtectedRoute><InboxPage /></ProtectedRoute>} />
+                <Route path="rides" element={<ProtectedRoute><MyRidesPage /></ProtectedRoute>} />
+                <Route path="rides/:bookingId" element={<ProtectedRoute><RideDetailPage /></ProtectedRoute>} />
+                <Route path="notifications" element={<ProtectedRoute><NotificationsPage /></ProtectedRoute>} />
+                <Route path="profile" element={<ProtectedRoute><ProfilePage /></ProtectedRoute>} />
               </Route>
             </Routes>
           </BrowserRouter>

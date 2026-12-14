@@ -41,10 +41,27 @@ export function AuthProvider({ children }) {
   }, [refreshMe]);
 
   const login = useCallback(
-    async (email, password) => {
+    async (identifier, password) => {
       const data = await apiFetch('/auth/login', {
         method: 'POST',
-        body: { email, password },
+        body: { identifier, password },
+        retry: false,
+      });
+      setAccessToken(data.access_token);
+      return refreshMe();
+    },
+    [refreshMe]
+  );
+
+  const verifyOtp = useCallback(
+    async ({ phone, code, name, password, email }) => {
+      const body = { phone, code };
+      if (name) body.name = name;
+      if (password) body.password = password;
+      if (email) body.email = email;
+      const data = await apiFetch('/auth/otp/verify', {
+        method: 'POST',
+        body,
         retry: false,
       });
       setAccessToken(data.access_token);
@@ -60,7 +77,7 @@ export function AuthProvider({ children }) {
   }, []);
 
   return (
-    <AuthContext.Provider value={{ user, loading, mode, setMode, login, logout, refreshMe }}>
+    <AuthContext.Provider value={{ user, loading, mode, setMode, login, verifyOtp, logout, refreshMe }}>
       {children}
     </AuthContext.Provider>
   );
@@ -70,4 +87,8 @@ export function useAuth() {
   const ctx = useContext(AuthContext);
   if (!ctx) throw new Error('useAuth must be used inside AuthProvider');
   return ctx;
+}
+
+export function useOptionalAuth() {
+  return useContext(AuthContext);
 }

@@ -94,6 +94,7 @@ async def list_commutes(
         .where(
             DriverCommute.user_id == user.id,
             DriverCommute.community_id == user.community_id,
+            DriverCommute.active.is_(True),
         )
         .order_by(DriverCommute.id.desc())
     )

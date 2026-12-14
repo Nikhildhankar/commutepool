@@ -38,6 +38,7 @@ async def booking_env() -> AsyncIterator[
             email="karan@campus.edu",
             password_hash=hash_password("strongpass1"),
             name="Karan",
+            phone="+919876543210",
             verified_at=now,
         )
         r1 = User(
@@ -45,6 +46,7 @@ async def booking_env() -> AsyncIterator[
             email="meera@campus.edu",
             password_hash=hash_password("strongpass1"),
             name="Meera",
+            phone="+919876543211",
             verified_at=now,
         )
         r2 = User(
@@ -52,6 +54,7 @@ async def booking_env() -> AsyncIterator[
             email="asha@campus.edu",
             password_hash=hash_password("strongpass1"),
             name="Asha",
+            phone="+919876543212",
             verified_at=now,
         )
         s.add_all([driver, r1, r2])

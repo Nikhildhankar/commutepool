@@ -1,19 +1,26 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { apiFetch } from '../api/client.js';
 import { CommuteSchema } from '../api/schemas.js';
 import ConnectedRouteMap from '../components/ConnectedRouteMap.jsx';
 import PlacePicker from '../components/PlacePicker.jsx';
 import {
-  DateRangeInput,
-  DayChips,
   ErrorBanner,
   RouteCategorySelector,
+  SchedulePicker,
   SeatStepper,
   TimeWindowInput,
+  weekdayBitForISO,
 } from '../components/UiPrimitives.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { localTodayISO } from '../utils/format.js';
+import {
+  formatRatePerKm,
+  formatVehicleBadge,
+  getSuggestedAndMaxRatePaise,
+  getVehicleExtraOptions,
+  isTwoWheeler,
+} from '../utils/vehiclePricing.js';
 
 /** S4: Post Commute (Driver) with connected route map and optional round-trip loop */
 export default function PostCommutePage() {
@@ -21,8 +28,13 @@ export default function PostCommutePage() {
   const navigate = useNavigate();
   const detourId = useId();
   const returnTimeId = useId();
+  const rateId = useId();
   const today = localTodayISO();
-  const maxSeats = user?.vehicle ? Math.max(1, Math.min(6, user.vehicle.seats - 1)) : 6;
+  const vType = user?.vehicle?.vehicle_type || 'car';
+  const vCc = user?.vehicle?.engine_cc ?? null;
+  const twoW = isTwoWheeler(vType);
+  const { suggested: suggestedRate, maxCap } = getSuggestedAndMaxRatePaise(vType, vCc);
+  const maxSeats = twoW ? 1 : user?.vehicle ? Math.max(1, Math.min(6, user.vehicle.seats - 1)) : 6;
 
   const [from, setFrom] = useState({ label: 'NIT Raipur', lat: 21.2497, lng: 81.605 });
   const [to, setTo] = useState({ label: 'Sector 6, Bhilai', lat: 21.1938, lng: 81.3509 });
@@ -30,13 +42,19 @@ export default function PostCommutePage() {
   const [roundTrip, setRoundTrip] = useState(false);
   const [returnTime, setReturnTime] = useState('18:00');
   const [windowMin, setWindowMin] = useState(10);
-  const [daysMask, setDaysMask] = useState(31);
+  const [daysMask, setDaysMask] = useState(() => weekdayBitForISO(today));
   const [startDate, setStartDate] = useState(today);
-  const [endDate, setEndDate] = useState('');
+  const [endDate, setEndDate] = useState(today);
   const [seats, setSeats] = useState(() => Math.min(2, maxSeats));
   const [maxDetourMin, setMaxDetourMin] = useState(10);
+  const [customRatePaise, setCustomRatePaise] = useState(suggestedRate);
+  useEffect(() => {
+    setCustomRatePaise(suggestedRate);
+  }, [suggestedRate]);
+  const [vehicleOptions, setVehicleOptions] = useState([]);
   const [smokingOk, setSmokingOk] = useState(false);
   const [category, setCategory] = useState('general');
+  const [showMore, setShowMore] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -65,6 +83,8 @@ export default function PostCommutePage() {
           end_date: endDate || null,
           smoking_ok: smokingOk,
           category,
+          custom_rate_paise_per_km: Math.min(customRatePaise, maxCap),
+          vehicle_options: vehicleOptions,
         },
       });
       navigate('/');
@@ -76,9 +96,9 @@ export default function PostCommutePage() {
   };
 
   return (
-    <div className="grid gap-5 md:grid-cols-2 items-start">
-      <div className="rounded-2xl bg-white p-5 border border-slate-200 space-y-4 order-2 md:order-1">
-        <h1 className="text-lg font-bold text-slate-900">Post my commute</h1>
+    <div className="grid gap-6 md:grid-cols-2 items-start">
+      <div className="card-editorial p-5 sm:p-6 space-y-4 order-2 md:order-1">
+        <h1 className="text-2xl font-extrabold text-[#0f172a]">Post my commute</h1>
 
         {!user?.vehicle && (
           <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs text-amber-900">
@@ -106,50 +126,28 @@ export default function PostCommutePage() {
             onTimeChange={setDepartTime}
             onWindowChange={setWindowMin}
           />
-          <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2">
-            <label className="flex items-center gap-2 text-xs font-medium text-slate-800">
-              <input
-                type="checkbox"
-                checked={roundTrip}
-                onChange={(e) => setRoundTrip(e.target.checked)}
-                className="accent-emerald-700"
-              />
-              Also post return trip (round-trip loop)
-            </label>
-            {roundTrip && (
-              <div>
-                <label htmlFor={returnTimeId} className="block text-xs text-slate-600 mb-1">
-                  Return departure time
-                </label>
-                <input
-                  id={returnTimeId}
-                  type="time"
-                  value={returnTime}
-                  onChange={(e) => setReturnTime(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm"
-                />
-              </div>
-            )}
-          </div>
-          <div>
-            <span className="block text-xs font-medium text-slate-700 mb-1.5">Days</span>
-            <DayChips mask={daysMask} onChange={setDaysMask} />
-          </div>
-          <DateRangeInput
+          <SchedulePicker
             startDate={startDate}
             endDate={endDate}
+            daysMask={daysMask}
             onStartChange={setStartDate}
             onEndChange={setEndDate}
+            onDaysMaskChange={setDaysMask}
           />
           <div className="grid grid-cols-2 gap-4 items-center">
             <div>
-              <span className="block text-xs font-medium text-slate-700 mb-1">Seats offered</span>
+              <span className="block text-[11px] font-bold uppercase tracking-wide text-[#475569] mb-1">Seats offered</span>
               <SeatStepper value={Math.min(seats, maxSeats)} onChange={setSeats} min={1} max={maxSeats} />
             </div>
             <div>
-              <label htmlFor={detourId} className="block text-xs font-medium text-slate-700 mb-1">
-                Max detour: {maxDetourMin} min
-              </label>
+              <div className="flex items-center justify-between mb-1">
+                <label htmlFor={detourId} className="text-[11px] font-bold uppercase tracking-wide text-[#475569]">
+                  Max detour
+                </label>
+                <span className="text-xs font-extrabold font-mono text-[#0f172a] tabular-nums">
+                  {maxDetourMin} min
+                </span>
+              </div>
               <input
                 id={detourId}
                 type="range"
@@ -158,25 +156,122 @@ export default function PostCommutePage() {
                 step={5}
                 value={maxDetourMin}
                 onChange={(e) => setMaxDetourMin(Number(e.target.value))}
-                className="w-full accent-emerald-700"
+                className="w-full accent-[#047857]"
               />
             </div>
           </div>
-          <label className="flex items-center gap-2 text-xs text-slate-700">
+
+          <div className="rounded-xl bg-[#faf6ef] border border-[#0f172a]/10 p-3.5 space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <label htmlFor={rateId} className="text-[11px] font-bold uppercase tracking-wide text-[#475569]">
+                Cost share per km ({formatVehicleBadge(vType, vCc)})
+              </label>
+              <span className="text-xs font-extrabold font-mono text-[#047857] tabular-nums">
+                {customRatePaise === 0 ? 'Free (₹0/km)' : formatRatePerKm(customRatePaise)}
+              </span>
+            </div>
             <input
-              type="checkbox"
-              checked={smokingOk}
-              onChange={(e) => setSmokingOk(e.target.checked)}
-              className="rounded border-slate-300 accent-emerald-700"
+              id={rateId}
+              type="range"
+              min={0}
+              max={maxCap}
+              step={50}
+              value={Math.min(customRatePaise, maxCap)}
+              onChange={(e) => setCustomRatePaise(Number(e.target.value))}
+              className="w-full accent-[#047857]"
             />
-            Smoking allowed
-          </label>
+            <div className="flex justify-between text-[10px] font-mono text-[#475569]">
+              <span>₹0/km</span>
+              <span>Suggested {formatRatePerKm(suggestedRate)}</span>
+              <span>Cap {formatRatePerKm(maxCap)}</span>
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <span className="block text-[11px] font-bold uppercase tracking-wide text-[#475569]">
+              Optional vehicle details
+            </span>
+            <div className="flex flex-wrap gap-2">
+              {getVehicleExtraOptions(vType).map((opt) => {
+                const active = vehicleOptions.includes(opt.value);
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() =>
+                      setVehicleOptions((prev) =>
+                        prev.includes(opt.value)
+                          ? prev.filter((x) => x !== opt.value)
+                          : [...prev, opt.value]
+                      )
+                    }
+                    className={`px-3 py-1.5 rounded-full text-xs font-bold border cursor-pointer transition-colors ${
+                      active
+                        ? 'bg-[#047857] text-white border-[#047857]'
+                        : 'bg-white text-[#0f172a] border-[#0f172a]/20 hover:bg-[#faf6ef]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setShowMore((v) => !v)}
+            className="text-xs font-bold text-[#047857] hover:underline cursor-pointer"
+          >
+            {showMore ? 'Hide optional settings' : 'Optional settings (return trip, smoking)'}
+          </button>
+
+          {showMore && (
+            <div className="space-y-3 rounded-xl bg-[#faf6ef] border border-[#0f172a]/10 p-3.5">
+              <div className="space-y-2">
+                <label className="flex items-center gap-2 text-xs font-semibold text-[#0f172a]">
+                  <input
+                    type="checkbox"
+                    checked={roundTrip}
+                    onChange={(e) => setRoundTrip(e.target.checked)}
+                    className="accent-[#047857]"
+                  />
+                  Also post return trip (round-trip loop)
+                </label>
+                {roundTrip && (
+                  <div>
+                    <label htmlFor={returnTimeId} className="block text-xs text-[#475569] mb-1">
+                      Return departure time
+                    </label>
+                    <input
+                      id={returnTimeId}
+                      type="time"
+                      value={returnTime}
+                      onChange={(e) => setReturnTime(e.target.value)}
+                      className="w-full rounded-xl border border-[#0f172a]/20 bg-white px-3 py-1.5 text-sm"
+                    />
+                  </div>
+                )}
+              </div>
+              <label className="flex items-center gap-2 text-xs text-[#0f172a]">
+                <input
+                  type="checkbox"
+                  checked={smokingOk}
+                  onChange={(e) => setSmokingOk(e.target.checked)}
+                  className="accent-[#047857]"
+                />
+                Smoking allowed
+              </label>
+            </div>
+          )}
+
           <button
             type="submit"
             disabled={busy}
-            className="w-full rounded-lg bg-emerald-700 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-50 cursor-pointer"
+            className="w-full rounded-xl bg-[#f97316] border border-[#0f172a]/20 py-3.5 text-sm font-bold text-[#0f172a] hover:bg-[#ea580c] disabled:opacity-50 cursor-pointer"
           >
-            {busy ? 'Saving…' : roundTrip ? 'Save round-trip commutes' : 'Save commute'}
+            {busy ? 'Saving…' : roundTrip ? 'Save round-trip commutes' : 'Post commute'}
           </button>
         </form>
       </div>

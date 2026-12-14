@@ -1,18 +1,28 @@
 from datetime import datetime
+from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from app.core.security import validate_password_bytes
+from app.core.security import normalize_phone, validate_password_bytes
 
 
 class RegisterIn(BaseModel):
     name: str = Field(min_length=1, max_length=60)
-    email: str = Field(min_length=5, max_length=255)
+    phone: str | None = Field(default=None, min_length=10, max_length=32)
+    email: str | None = Field(default=None, min_length=5, max_length=255)
     password: str = Field(min_length=8, max_length=72)
+    otp_code: str | None = Field(default=None, min_length=6, max_length=6)
+
+    @field_validator("phone")
+    @classmethod
+    def check_phone(cls, v: str | None) -> str | None:
+        return normalize_phone(v) if v is not None and v.strip() else None
 
     @field_validator("email")
     @classmethod
-    def normalize_email(cls, v: str) -> str:
+    def normalize_email(cls, v: str | None) -> str | None:
+        if v is None or not v.strip():
+            return None
         cleaned = v.strip().lower()
         if "@" not in cleaned or cleaned.startswith("@") or cleaned.endswith("@"):
             raise ValueError("Invalid email format")
@@ -22,6 +32,52 @@ class RegisterIn(BaseModel):
     @classmethod
     def check_password_bytes(cls, v: str) -> str:
         validate_password_bytes(v)
+        return v
+
+    @model_validator(mode="after")
+    def require_phone_or_email(self) -> "RegisterIn":
+        if not self.phone and not self.email:
+            raise ValueError("Phone number or email is required")
+        return self
+
+
+class OtpSendIn(BaseModel):
+    phone: str = Field(min_length=10, max_length=32)
+    purpose: Literal["login", "register", "phone_change"] = "login"
+
+    @field_validator("phone")
+    @classmethod
+    def check_phone(cls, v: str) -> str:
+        return normalize_phone(v)
+
+
+class OtpVerifyIn(BaseModel):
+    phone: str = Field(min_length=10, max_length=32)
+    code: str = Field(min_length=6, max_length=6)
+    name: str | None = Field(default=None, min_length=1, max_length=60)
+    password: str | None = Field(default=None, min_length=8, max_length=72)
+    email: str | None = Field(default=None, min_length=5, max_length=255)
+
+    @field_validator("phone")
+    @classmethod
+    def check_phone(cls, v: str) -> str:
+        return normalize_phone(v)
+
+    @field_validator("email")
+    @classmethod
+    def check_email(cls, v: str | None) -> str | None:
+        if v is None or not v.strip():
+            return None
+        cleaned = v.strip().lower()
+        if "@" not in cleaned or cleaned.startswith("@") or cleaned.endswith("@"):
+            raise ValueError("Invalid email format")
+        return cleaned
+
+    @field_validator("password")
+    @classmethod
+    def check_password(cls, v: str | None) -> str | None:
+        if v is not None:
+            validate_password_bytes(v)
         return v
 
 
@@ -35,8 +91,18 @@ class ResendIn(BaseModel):
 
 
 class LoginIn(BaseModel):
-    email: str
+    identifier: str | None = None
+    email: str | None = None
+    phone: str | None = None
     password: str
+
+    @model_validator(mode="after")
+    def resolve_identifier(self) -> "LoginIn":
+        raw = (self.identifier or self.phone or self.email or "").strip()
+        if not raw:
+            raise ValueError("Phone number or email is required")
+        self.identifier = raw
+        return self
 
 
 class TokenOut(BaseModel):
@@ -51,6 +117,8 @@ class VehicleOut(BaseModel):
     colour: str
     plate: str
     seats: int
+    vehicle_type: str = "car"
+    engine_cc: int | None = None
 
 
 class VehiclePutIn(BaseModel):
@@ -58,14 +126,17 @@ class VehiclePutIn(BaseModel):
     colour: str = Field(min_length=1, max_length=40)
     plate: str = Field(min_length=2, max_length=32)
     seats: int = Field(ge=2, le=7)
+    vehicle_type: Literal["motorcycle", "car", "suv", "ev_2w", "ev_4w"] = "car"
+    engine_cc: int | None = Field(default=None, ge=50, le=5000)
 
 
 class UserMeOut(BaseModel):
     id: int
     community_id: int
-    email: str
+    email: str | None
     name: str
     phone: str | None
+    phone_verified_at: datetime | None = None
     smoking_ok: bool
     verified_at: datetime | None
     vehicle: VehicleOut | None
@@ -74,7 +145,13 @@ class UserMeOut(BaseModel):
 class UserPatchIn(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=60)
     phone: str | None = Field(default=None, min_length=6, max_length=32)
+    phone_otp_code: str | None = Field(default=None, min_length=6, max_length=6)
     smoking_ok: bool | None = None
+
+    @field_validator("phone")
+    @classmethod
+    def check_phone(cls, v: str | None) -> str | None:
+        return normalize_phone(v) if v is not None and v.strip() else None
 
 
 class UserPublicOut(BaseModel):
@@ -85,6 +162,8 @@ class UserPublicOut(BaseModel):
     community_id: int
     vehicle_make: str | None = None
     vehicle_colour: str | None = None
+    vehicle_type: str | None = None
+    engine_cc: int | None = None
     smoking_ok: bool
 
     @classmethod
@@ -103,5 +182,7 @@ class UserPublicOut(BaseModel):
             community_id=user.community_id,
             vehicle_make=vehicle.make if vehicle else None,
             vehicle_colour=vehicle.colour if vehicle else None,
+            vehicle_type=getattr(vehicle, "vehicle_type", None) if vehicle else None,
+            engine_cc=getattr(vehicle, "engine_cc", None) if vehicle else None,
             smoking_ok=user.smoking_ok,
         )
