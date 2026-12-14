@@ -163,4 +163,4 @@ async def health(db: Annotated[AsyncSession, Depends(get_db)]) -> JSONResponse:
         "db": "ok" if db_ok else "error",
         "osrm": "ok" if osrm_ok else "error",
     }
-    return JSONResponse(status_code=200 if healthy else 503, content=payload)
+    return JSONResponse(status_code=200 if db_ok else 503, content=payload)
