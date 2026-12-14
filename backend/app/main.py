@@ -1,4 +1,5 @@
 import logging
+import re
 from contextlib import asynccontextmanager
 from typing import Annotated
 
@@ -113,12 +114,20 @@ _ALLOWED_ORIGINS = {
 }
 
 
+_VERCEL_ORIGIN_RE = re.compile(r"^https://commutepool[a-z0-9-]*\.vercel\.app$")
+
+
+def _is_allowed_origin(origin: str) -> bool:
+    cleaned = origin.rstrip("/")
+    return cleaned in _ALLOWED_ORIGINS or bool(_VERCEL_ORIGIN_RE.match(cleaned))
+
+
 @app.middleware("http")
 async def csrf_origin_guard(request: Request, call_next):
     """Reject mutating browser requests whose Origin header is not in allowed origins."""
     if request.method in ("POST", "PUT", "PATCH", "DELETE"):
         origin = request.headers.get("origin")
-        if origin and origin.rstrip("/") not in _ALLOWED_ORIGINS:
+        if origin and not _is_allowed_origin(origin):
             return JSONResponse(
                 status_code=403,
                 content={
@@ -137,6 +146,7 @@ async def csrf_origin_guard(request: Request, call_next):
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_CONFIGURED_ORIGINS or ["http://localhost:5173"],
+    allow_origin_regex=r"^https://commutepool[a-z0-9-]*\.vercel\.app$",
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type", "Idempotency-Key"],
