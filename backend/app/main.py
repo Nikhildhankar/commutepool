@@ -135,6 +135,16 @@ async def check_osrm() -> bool:
         return False
 
 
+@app.get("/healthz")
+async def healthz(db: Annotated[AsyncSession, Depends(get_db)]) -> JSONResponse:
+    """Liveness/readiness probe for PaaS (returns 200 when DB is reachable)."""
+    try:
+        await db.execute(text("SELECT 1"))
+        return JSONResponse(status_code=200, content={"status": "ok", "db": "ok"})
+    except Exception:
+        return JSONResponse(status_code=503, content={"status": "error", "db": "error"})
+
+
 @app.get("/health")
 async def health(db: Annotated[AsyncSession, Depends(get_db)]) -> JSONResponse:
     """Verify PostgreSQL/PostGIS and OSRM connectivity."""
