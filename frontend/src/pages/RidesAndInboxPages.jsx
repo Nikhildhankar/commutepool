@@ -1,12 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Calendar, Clock, Download, Inbox, Lock, MessageCircle, Phone, Share2 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { Calendar, Clock, Copy, Download, Inbox, Lock, MessageCircle, Navigation, Phone, Share2 } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { z } from 'zod';
 import { apiFetch } from '../api/client.js';
 import { BookingDetailSchema, MyRideItemSchema } from '../api/schemas.js';
 import MapView from '../components/MapView.jsx';
 import { ConfirmDialog, EmptyState, ErrorBanner, StatusChip } from '../components/UiPrimitives.jsx';
+import { useOptionalAuth } from '../context/AuthContext.jsx';
 import { strings } from '../strings/en.js';
 import { formatPaiseINR, formatShortDate } from '../utils/format.js';
 
@@ -250,11 +251,26 @@ export function RideDetailPage() {
   const { bookingId } = useParams();
   const navigate = useNavigate();
   const qc = useQueryClient();
+  const auth = useOptionalAuth();
+  const user = auth?.user;
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [confirmBlock, setConfirmBlock] = useState(false);
   const [confirmReport, setConfirmReport] = useState(false);
   const [actionError, setActionError] = useState('');
   const [reportedMsg, setReportedMsg] = useState('');
+  const [shareToken, setShareToken] = useState('');
+  const [gpsActive, setGpsActive] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
+  const watchIdRef = useRef(null);
+  const lastSentRef = useRef(0);
+
+  useEffect(() => {
+    return () => {
+      if (watchIdRef.current != null && navigator.geolocation) {
+        navigator.geolocation.clearWatch(watchIdRef.current);
+      }
+    };
+  }, []);
 
   const detailQ = useQuery({
     queryKey: ['booking-detail', bookingId],
@@ -379,6 +395,137 @@ export function RideDetailPage() {
               <span className="text-xs font-medium text-[#475569]">
                 {d.vehicle_colour} {d.vehicle_make}
               </span>
+            </div>
+          )}
+
+          {d.driver_upi_id && d.cost_share_paise > 0 && (
+            <a
+              href={`upi://pay?pa=${encodeURIComponent(d.driver_upi_id)}&pn=${encodeURIComponent(d.other_user_full_name || 'Driver')}&am=${(d.cost_share_paise / 100).toFixed(2)}&cu=INR&tn=CommutePool`}
+              className="w-full rounded-xl bg-[#047857] py-2.5 px-4 flex items-center justify-center gap-2 text-xs font-extrabold text-white hover:bg-[#065f46]"
+            >
+              Pay {formatPaiseINR(d.cost_share_paise)} via UPI ({d.driver_upi_id})
+            </a>
+          )}
+
+          {/* Ride-Day Status Pills */}
+          {d.status === 'accepted' && (
+            <div className="pt-2 border-t border-[#0f172a]/10 space-y-2">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-[#475569]">
+                Ride status
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  { id: 'on_the_way', label: 'On my way' },
+                  { id: 'at_pickup', label: 'At pickup' },
+                  { id: 'completed', label: 'Completed' },
+                ].map((st) => (
+                  <button
+                    key={st.id}
+                    type="button"
+                    onClick={async () => {
+                      setActionError('');
+                      try {
+                        await apiFetch(`/bookings/${bookingId}/status`, {
+                          method: 'POST',
+                          body: { status: st.id },
+                        });
+                        qc.invalidateQueries({ queryKey: ['ride-detail', bookingId] });
+                      } catch (err) {
+                        setActionError(err.message);
+                      }
+                    }}
+                    className={`rounded-lg px-2.5 py-1.5 text-xs font-bold cursor-pointer border ${
+                      d.trip_status === st.id
+                        ? 'bg-[#0f172a] text-white border-[#0f172a]'
+                        : 'bg-white text-[#475569] border-[#0f172a]/20 hover:text-[#0f172a]'
+                    }`}
+                  >
+                    {st.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Live GPS Sharing for Friends & Family */}
+          {d.status === 'accepted' && (
+            <div className="pt-2 border-t border-[#0f172a]/10 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-[#475569]">
+                  Live GPS for friends & family
+                </span>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    setActionError('');
+                    if (gpsActive) {
+                      if (watchIdRef.current != null && navigator.geolocation) {
+                        navigator.geolocation.clearWatch(watchIdRef.current);
+                        watchIdRef.current = null;
+                      }
+                      await apiFetch(`/bookings/${bookingId}/share-live`, { method: 'DELETE' }).catch(() => {});
+                      setGpsActive(false);
+                      setShareToken('');
+                      return;
+                    }
+                    try {
+                      const res = await apiFetch(`/bookings/${bookingId}/share-live`, { method: 'POST' });
+                      setShareToken(res.share_token);
+                      setGpsActive(true);
+                      if (navigator.geolocation) {
+                        watchIdRef.current = navigator.geolocation.watchPosition(
+                          (pos) => {
+                            const now = Date.now();
+                            if (now - lastSentRef.current < 10000) return;
+                            lastSentRef.current = now;
+                            apiFetch(`/bookings/${bookingId}/location`, {
+                              method: 'POST',
+                              body: { lat: pos.coords.latitude, lng: pos.coords.longitude },
+                            }).catch(() => {});
+                          },
+                          () => {},
+                          { enableHighAccuracy: true, maximumAge: 10000 }
+                        );
+                      }
+                    } catch (err) {
+                      setActionError(err.message);
+                    }
+                  }}
+                  className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold cursor-pointer ${
+                    gpsActive
+                      ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                      : 'bg-[#047857] text-white hover:bg-[#065f46]'
+                  }`}
+                >
+                  <Navigation className="w-3.5 h-3.5" />
+                  {gpsActive ? 'Stop live GPS' : 'Share live GPS'}
+                </button>
+              </div>
+              {shareToken && (
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const url = `${window.location.origin}/track/${shareToken}`;
+                      navigator.clipboard?.writeText(url);
+                      setCopiedLink(true);
+                      setTimeout(() => setCopiedLink(false), 2000);
+                    }}
+                    className="inline-flex items-center gap-1 rounded-lg border border-[#0f172a]/20 bg-white px-2.5 py-1.5 font-semibold text-[#0f172a] hover:bg-[#faf6ef] cursor-pointer"
+                  >
+                    <Copy className="w-3.5 h-3.5" />
+                    {copiedLink ? 'Copied!' : 'Copy tracking link'}
+                  </button>
+                  <a
+                    href={`https://wa.me/${(user?.trusted_contact_phone || '').replace(/[^0-9]/g, '')}?text=${encodeURIComponent(`Track my CommutePool ride live: ${window.location.origin}/track/${shareToken}`)}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 border border-[#047857]/30 px-2.5 py-1.5 font-bold text-[#047857] hover:bg-emerald-100"
+                  >
+                    Send GPS link on WhatsApp
+                  </a>
+                </div>
+              )}
             </div>
           )}
 

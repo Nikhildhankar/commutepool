@@ -53,6 +53,9 @@ class User(Base):
         DateTime(timezone=True), nullable=True
     )
     smoking_ok: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    upi_id: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    trusted_contact_name: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    trusted_contact_phone: Mapped[str | None] = mapped_column(String(32), nullable=True)
     verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(

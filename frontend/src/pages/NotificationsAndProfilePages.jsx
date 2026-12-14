@@ -110,6 +110,9 @@ export function ProfilePage() {
 
   const [name, setName] = useState(user?.name || '');
   const [phone, setPhone] = useState(user?.phone || '');
+  const [upiId, setUpiId] = useState(user?.upi_id || '');
+  const [trustedName, setTrustedName] = useState(user?.trusted_contact_name || '');
+  const [trustedPhone, setTrustedPhone] = useState(user?.trusted_contact_phone || '');
   const [smokingOk, setSmokingOk] = useState(Boolean(user?.smoking_ok));
 
   const [make, setMake] = useState(user?.vehicle?.make || '');
@@ -129,6 +132,11 @@ export function ProfilePage() {
     queryFn: () => apiFetch('/blocks', { schema: z.array(BlockSchema) }),
   });
 
+  const statsQ = useQuery({
+    queryKey: ['my-stats'],
+    queryFn: () => apiFetch('/me/stats'),
+  });
+
   const saveProfile = async (e) => {
     e.preventDefault();
     setError('');
@@ -136,7 +144,14 @@ export function ProfilePage() {
     try {
       await apiFetch('/me', {
         method: 'PATCH',
-        body: { name, phone: phone || null, smoking_ok: smokingOk },
+        body: {
+          name,
+          phone: phone || null,
+          upi_id: upiId.trim() || null,
+          trusted_contact_name: trustedName.trim() || null,
+          trusted_contact_phone: trustedPhone.trim() || null,
+          smoking_ok: smokingOk,
+        },
       });
       await refreshMe();
       setSavedMsg('Profile saved.');
@@ -225,6 +240,29 @@ export function ProfilePage() {
       <ErrorBanner message={error} />
       {savedMsg && <p className="text-xs font-bold text-[#047857]">{savedMsg}</p>}
 
+      {statsQ.data && (
+        <div className="card-editorial p-4 grid grid-cols-3 gap-3 text-center">
+          <div>
+            <p className="text-lg font-extrabold text-[#0f172a] tabular-nums">
+              {statsQ.data.completed_rides}
+            </p>
+            <p className="text-[11px] font-semibold text-[#475569]">Shared rides</p>
+          </div>
+          <div>
+            <p className="text-lg font-extrabold text-[#047857] tabular-nums">
+              ₹{Math.round((statsQ.data.estimated_savings_paise || 0) / 100)}
+            </p>
+            <p className="text-[11px] font-semibold text-[#475569]">Est. saved</p>
+          </div>
+          <div>
+            <p className="text-lg font-extrabold text-[#0f172a] tabular-nums">
+              {statsQ.data.co2_saved_kg} kg
+            </p>
+            <p className="text-[11px] font-semibold text-[#475569]">CO₂ avoided</p>
+          </div>
+        </div>
+      )}
+
       <form onSubmit={saveProfile} className="card-editorial p-5 space-y-3.5">
         <h2 className="text-base font-extrabold text-[#0f172a]">Your details</h2>
         <div>
@@ -252,6 +290,44 @@ export function ProfilePage() {
             className="w-full rounded-xl border border-[#0f172a]/20 px-3.5 py-2 text-sm bg-white"
           />
           <p className="mt-1 text-xs text-[#475569]">{strings.profile.phoneNote}</p>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label htmlFor="upi-id" className="block text-[11px] font-bold uppercase tracking-wide text-[#475569] mb-1">
+              UPI ID (optional, drivers)
+            </label>
+            <input
+              id="upi-id"
+              type="text"
+              value={upiId}
+              onChange={(e) => setUpiId(e.target.value)}
+              className="w-full rounded-xl border border-[#0f172a]/20 px-3.5 py-2 text-sm bg-white"
+            />
+          </div>
+          <div>
+            <label htmlFor="trusted-name" className="block text-[11px] font-bold uppercase tracking-wide text-[#475569] mb-1">
+              Trusted contact name
+            </label>
+            <input
+              id="trusted-name"
+              type="text"
+              value={trustedName}
+              onChange={(e) => setTrustedName(e.target.value)}
+              className="w-full rounded-xl border border-[#0f172a]/20 px-3.5 py-2 text-sm bg-white"
+            />
+          </div>
+        </div>
+        <div>
+          <label htmlFor="trusted-phone" className="block text-[11px] font-bold uppercase tracking-wide text-[#475569] mb-1">
+            Trusted contact phone (for live GPS share)
+          </label>
+          <input
+            id="trusted-phone"
+            type="tel"
+            value={trustedPhone}
+            onChange={(e) => setTrustedPhone(e.target.value)}
+            className="w-full rounded-xl border border-[#0f172a]/20 px-3.5 py-2 text-sm bg-white"
+          />
         </div>
         <label className="flex items-center gap-2 text-xs font-medium text-[#0f172a]">
           <input

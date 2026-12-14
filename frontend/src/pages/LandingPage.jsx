@@ -147,7 +147,7 @@ export default function LandingPage() {
           </div>
 
           {/* Right Column: Interactive Route & Match Simulator */}
-          <div className="rounded-2xl border border-white/15 bg-slate-900/80 p-5 shadow-2xl backdrop-blur">
+          <div className="pixel-hover rounded-2xl border border-white/15 bg-slate-900/80 p-5 shadow-2xl backdrop-blur">
             <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
               <div className="inline-flex rounded-xl border border-white/15 bg-slate-950/60 p-0.5" role="group" aria-label="Simulate meeting mode">
                 <button

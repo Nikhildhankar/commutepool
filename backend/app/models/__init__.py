@@ -9,7 +9,7 @@ from app.models.auth import (
     User,
     Vehicle,
 )
-from app.models.booking import AuditLog, Booking
+from app.models.booking import AuditLog, Booking, RideLiveShare
 from app.models.commute import DriverCommute, Ride, RiderRequest
 from app.models.safety import Block, EmailOutbox, Notification, Report
 
@@ -27,6 +27,7 @@ __all__ = [
     "RefreshToken",
     "Report",
     "Ride",
+    "RideLiveShare",
     "RiderRequest",
     "User",
     "Vehicle",

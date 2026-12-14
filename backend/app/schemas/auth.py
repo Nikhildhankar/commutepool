@@ -1,3 +1,4 @@
+import re
 from datetime import datetime
 from typing import Literal
 
@@ -138,8 +139,14 @@ class UserMeOut(BaseModel):
     phone: str | None
     phone_verified_at: datetime | None = None
     smoking_ok: bool
+    upi_id: str | None = None
+    trusted_contact_name: str | None = None
+    trusted_contact_phone: str | None = None
     verified_at: datetime | None
     vehicle: VehicleOut | None
+
+
+_UPI_RE = re.compile(r"^[a-zA-Z0-9.\-_]{2,256}@[a-zA-Z]{2,64}$")
 
 
 class UserPatchIn(BaseModel):
@@ -147,11 +154,24 @@ class UserPatchIn(BaseModel):
     phone: str | None = Field(default=None, min_length=6, max_length=32)
     phone_otp_code: str | None = Field(default=None, min_length=6, max_length=6)
     smoking_ok: bool | None = None
+    upi_id: str | None = Field(default=None, max_length=80)
+    trusted_contact_name: str | None = Field(default=None, max_length=60)
+    trusted_contact_phone: str | None = Field(default=None, max_length=32)
 
-    @field_validator("phone")
+    @field_validator("phone", "trusted_contact_phone")
     @classmethod
     def check_phone(cls, v: str | None) -> str | None:
         return normalize_phone(v) if v is not None and v.strip() else None
+
+    @field_validator("upi_id")
+    @classmethod
+    def check_upi(cls, v: str | None) -> str | None:
+        if v is None or not v.strip():
+            return None
+        cleaned = v.strip()
+        if not _UPI_RE.match(cleaned):
+            raise ValueError("Enter a valid UPI ID (e.g. name@okicici)")
+        return cleaned
 
 
 class UserPublicOut(BaseModel):

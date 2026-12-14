@@ -75,6 +75,8 @@ class BookingDetailOut(BaseModel):
     other_user: UserPublicOut
     other_user_full_name: str | None = None
     other_user_phone: str | None = None
+    driver_upi_id: str | None = None
+    trip_status: str = "scheduled"
     vehicle_plate: str | None = None
     vehicle_make: str | None = None
     vehicle_colour: str | None = None

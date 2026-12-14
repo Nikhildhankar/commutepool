@@ -41,6 +41,9 @@ def _to_me_out(user: User) -> UserMeOut:
         phone=user.phone,
         phone_verified_at=user.phone_verified_at,
         smoking_ok=user.smoking_ok,
+        upi_id=user.upi_id,
+        trusted_contact_name=user.trusted_contact_name,
+        trusted_contact_phone=user.trusted_contact_phone,
         verified_at=user.verified_at,
         vehicle=VehicleOut.model_validate(user.vehicle) if user.vehicle else None,
     )
@@ -102,6 +105,14 @@ async def patch_me(
         user.phone = body.phone
     if body.smoking_ok is not None:
         user.smoking_ok = body.smoking_ok
+    if "upi_id" in body.model_fields_set:
+        user.upi_id = body.upi_id
+    if "trusted_contact_name" in body.model_fields_set:
+        user.trusted_contact_name = (
+            body.trusted_contact_name.strip() if body.trusted_contact_name else None
+        )
+    if "trusted_contact_phone" in body.model_fields_set:
+        user.trusted_contact_phone = body.trusted_contact_phone
     await db.commit()
     await db.refresh(user)
     return _to_me_out(user)
@@ -115,6 +126,39 @@ async def put_vehicle(
 ) -> VehicleOut:
     vehicle = await upsert_vehicle(db, user, body)
     return VehicleOut.model_validate(vehicle)
+
+
+@router.get("/stats")
+async def get_my_stats(
+    user: Annotated[User, Depends(get_current_verified_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> dict:
+    """Compute completed shared rides, km, estimated INR savings, and CO2 avoided."""
+    today = today_local()
+    rows = (
+        await db.execute(
+            select(Booking, Ride, DriverCommute)
+            .join(Ride, Booking.ride_id == Ride.id)
+            .join(DriverCommute, Ride.commute_id == DriverCommute.id)
+            .where(
+                Booking.status == "accepted",
+                Ride.ride_date <= today,
+                or_(Booking.rider_id == user.id, DriverCommute.user_id == user.id),
+            )
+        )
+    ).all()
+    total_m = sum(float(b.shared_distance_m or 0.0) for b, _, _ in rows)
+    total_km = round(total_m / 1000.0, 1)
+    # Solo auto/cab ~18 INR/km vs pooled share (~5 INR/km) -> ~13 INR/km saved
+    savings_paise = int(round(total_km * 1300))
+    # Avg ~0.14 kg CO2/km avoided per shared passenger-km
+    co2_kg = round(total_km * 0.14, 1)
+    return {
+        "completed_rides": len(rows),
+        "total_shared_km": total_km,
+        "estimated_savings_paise": savings_paise,
+        "co2_saved_kg": co2_kg,
+    }
 
 
 @router.get("/rides", response_model=list[MyRideItemOut])

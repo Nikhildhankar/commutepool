@@ -28,6 +28,9 @@ export const UserMeSchema = z.object({
   phone: z.string().nullable(),
   phone_verified_at: z.string().nullable().optional(),
   smoking_ok: z.boolean(),
+  upi_id: z.string().nullable().optional(),
+  trusted_contact_name: z.string().nullable().optional(),
+  trusted_contact_phone: z.string().nullable().optional(),
   verified_at: z.string().nullable(),
   vehicle: VehicleSchema.nullable(),
 });
@@ -188,6 +191,8 @@ export const BookingDetailSchema = z.object({
   other_user: UserPublicSchema,
   other_user_full_name: z.string().nullable(),
   other_user_phone: z.string().nullable(),
+  driver_upi_id: z.string().nullable().optional(),
+  trip_status: z.string().default('scheduled'),
   vehicle_plate: z.string().nullable(),
   vehicle_make: z.string().nullable(),
   vehicle_colour: z.string().nullable(),

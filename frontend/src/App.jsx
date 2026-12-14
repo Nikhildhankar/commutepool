@@ -10,6 +10,7 @@ import { MatchDetailPage, MatchesPage, PostRequestPage } from './pages/MatchesFl
 import { NotificationsPage, ProfilePage } from './pages/NotificationsAndProfilePages.jsx';
 import PostCommutePage from './pages/PostCommutePage.jsx';
 import { InboxPage, MyRidesPage, RideDetailPage } from './pages/RidesAndInboxPages.jsx';
+import TrackLivePage from './pages/TrackLivePage.jsx';
 
 const queryClient = new QueryClient();
 
@@ -73,6 +74,7 @@ export default function App() {
             <Routes>
               <Route path="/login" element={<LoginPage />} />
               <Route path="/register" element={<RegisterPage />} />
+              <Route path="/track/:token" element={<TrackLivePage />} />
               <Route path="/" element={<RootGate />}>
                 <Route index element={<HomePage />} />
                 <Route path="commutes/new" element={<ProtectedRoute><PostCommutePage /></ProtectedRoute>} />

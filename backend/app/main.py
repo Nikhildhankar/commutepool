@@ -20,6 +20,7 @@ from app.routers.notifications import router as notifications_router
 from app.routers.places import router as places_router
 from app.routers.requests import router as requests_router
 from app.routers.safety import router as safety_router
+from app.routers.track import router as track_router
 
 logger = logging.getLogger(__name__)
 _WEAK_SECRETS = {"dev-secret-key-change-me", "change-me-to-a-long-random-secret", ""}
@@ -45,6 +46,23 @@ async def lifespan(_app: FastAPI):
             "ALTER TABLE driver_commutes ADD COLUMN custom_rate_paise_per_km INTEGER",
             "ALTER TABLE driver_commutes ADD COLUMN vehicle_options JSON NOT NULL DEFAULT '[]'",
             "ALTER TABLE users ADD COLUMN phone_verified_at DATETIME",
+            "ALTER TABLE users ADD COLUMN upi_id VARCHAR(80)",
+            "ALTER TABLE users ADD COLUMN trusted_contact_name VARCHAR(60)",
+            "ALTER TABLE users ADD COLUMN trusted_contact_phone VARCHAR(32)",
+            "ALTER TABLE bookings ADD COLUMN trip_status VARCHAR(24) NOT NULL DEFAULT 'scheduled'",
+            "ALTER TABLE bookings ADD COLUMN trip_status_updated_at DATETIME",
+            """CREATE TABLE IF NOT EXISTS ride_live_shares (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                booking_id INTEGER NOT NULL REFERENCES bookings(id) ON DELETE CASCADE,
+                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                share_token VARCHAR(64) NOT NULL UNIQUE,
+                last_lat REAL,
+                last_lng REAL,
+                last_updated_at DATETIME,
+                expires_at DATETIME NOT NULL,
+                stopped_at DATETIME,
+                created_at DATETIME NOT NULL
+            )""",
             """CREATE TABLE IF NOT EXISTS otp_verifications (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 phone VARCHAR(32) NOT NULL,
@@ -81,6 +99,7 @@ app.include_router(bookings_router)
 app.include_router(notifications_router)
 app.include_router(places_router)
 app.include_router(safety_router)
+app.include_router(track_router)
 
 _CONFIGURED_ORIGINS = [
     origin.strip().rstrip("/")

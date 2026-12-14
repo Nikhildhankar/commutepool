@@ -138,3 +138,41 @@ async def post_cancel_commute_dates(
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> dict:
     return await cancel_commute_dates(db, user, commute_id, body)
+
+
+@router.get("/{commute_id}/demand")
+async def get_commute_demand(
+    commute_id: int,
+    user: Annotated[User, Depends(get_current_verified_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> dict:
+    """Return anonymized (~300 m blurred) count & pickup points of waiting riders."""
+    from app.core.config import settings
+    from app.geo import blur_point, project_point_onto_route
+    from app.models.commute import RiderRequest
+
+    commute = await get_owned_commute(db, commute_id, user)
+    route_pts = [(float(p[0]), float(p[1])) for p in (commute.route_coords or [])]
+    if len(route_pts) < 2:
+        return {"waiting_riders": 0, "approx_points": []}
+
+    reqs = (
+        await db.scalars(
+            select(RiderRequest).where(
+                RiderRequest.community_id == commute.community_id,
+                RiderRequest.active.is_(True),
+                RiderRequest.user_id != user.id,
+            )
+        )
+    ).all()
+    approx_points: list[dict[str, float]] = []
+    for req in reqs:
+        if (req.days_mask & commute.days_mask) == 0:
+            continue
+        max_dist = max(float(req.max_walk_m), float(settings.door_radius_m))
+        p_proj = project_point_onto_route((req.pickup_lat, req.pickup_lng), route_pts)
+        d_proj = project_point_onto_route((req.dropoff_lat, req.dropoff_lng), route_pts)
+        if p_proj.distance_m <= max_dist and d_proj.distance_m <= max_dist:
+            b_lat, b_lng = blur_point((req.pickup_lat, req.pickup_lng))
+            approx_points.append({"lat": b_lat, "lng": b_lng})
+    return {"waiting_riders": len(approx_points), "approx_points": approx_points}
